@@ -158,13 +158,13 @@ export const SelectImageProvider: Component<{
         <Match when={props.editable}>
           <EditImageProvider noModal close={() => {}} ctx={props.ctx}>
             <div class="flex flex-col gap-2">
-              <ImageModel ctx={props.ctx} prefix="Model" />
               <div class="flex gap-2">
                 {Selector}
                 <Button size="sm" onClick={newProvider}>
                   New +
                 </Button>
               </div>
+              <ImageModel ctx={props.ctx} prefix="Model" />
             </div>
           </EditImageProvider>
         </Match>

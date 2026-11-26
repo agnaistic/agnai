@@ -150,19 +150,26 @@ export const ImageSettingsModal = () => {
             </Button>
           </div>
 
-          <Accordian title="Image Caption Settings" titleClickOpen open={false}>
-            <PresetSelect
-              label={<span class="!text-lg">Summary Preset</span>}
-              helperText="Choose which service and model is used for creating summaries for chat images"
-              options={presetOptions()}
-              setPresetId={(id) => ctx.updatePreset({ summaryPresetId: id })}
-              selected={ctx.edit.preset.summaryPresetId}
-            >
-              <Button disabled={!ctx.edit.preset.summaryPresetId} onClick={editPresetClicked}>
-                <Pencil size={20} />
-              </Button>
-            </PresetSelect>
-
+          <Accordian
+            title="Image Caption Settings"
+            titleClickOpen
+            open={false}
+            sections={{
+              subtitle: (
+                <PresetSelect
+                  label={<span>Summary Preset</span>}
+                  options={presetOptions()}
+                  downloadable={false}
+                  setPresetId={(id) => ctx.updatePreset({ summaryPresetId: id })}
+                  selected={ctx.edit.preset.summaryPresetId}
+                >
+                  <Button disabled={!ctx.edit.preset.summaryPresetId} onClick={editPresetClicked}>
+                    <Pencil size={20} />
+                  </Button>
+                </PresetSelect>
+              ),
+            }}
+          >
             <TextInput
               fieldName="summaryPrompt"
               label="Summary Prompt"
