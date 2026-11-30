@@ -8,7 +8,7 @@ import {
   onCleanup,
   Show,
 } from 'solid-js'
-import { imageStore, msgStore, promptStore, responseStore, toastStore } from '../../../store'
+import { imageStore, msgStore, promptStore, toastStore } from '../../../store'
 import Button from '/web/shared/Button'
 import { useAppContext } from '/web/store/context'
 import TextInput from '/web/shared/TextInput'
@@ -224,7 +224,7 @@ export const MessageImagePrompt: Component<{
 
     if (ctx.imgPrompt) return
 
-    responseStore.generateImagePrompt({
+    imageStore.generateImagePrompt({
       chatId: ctx.chat?._id!,
       messageId: props.msg._id,
       question: persist.imageHint,

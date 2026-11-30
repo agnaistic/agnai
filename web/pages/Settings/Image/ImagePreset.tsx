@@ -127,6 +127,7 @@ export const CreateImagePresetModal: Component<{
           <SelectImageProvider
             ctx={props.ctx}
             onSelect={(opt) => setState({ providerId: opt.value })}
+            selectedId={state.providerId}
           />
         </div>
       </div>

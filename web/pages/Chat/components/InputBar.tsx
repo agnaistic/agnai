@@ -58,6 +58,7 @@ import { usePresetContext } from '/web/store/preset-context'
 import { debug } from '/common/debug'
 import { Pill } from '/web/shared/Card'
 import { EmojiEntry, EmojiPicker, searchEmojis } from './EmojiPicker'
+import { imageStore } from '/web/store/images'
 
 export type SendFunc = (opts: {
   msg: string
@@ -270,7 +271,7 @@ const InputBar: Component<{
   }, 100)
 
   const createImage = () => {
-    msgStore.createImage({})
+    imageStore.createImage({ sourceMsgId: ctx.messages.path.slice(-1)[0]?._id })
     setMenu(false)
   }
 

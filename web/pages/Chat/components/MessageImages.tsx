@@ -114,7 +114,7 @@ export const MessageImages: Component<{
           <div
             class="icon-button"
             onClick={() =>
-              msgStore.createImage({
+              imageStore.createImage({
                 prompt: override().trim(),
                 sourceMsgId: props.msg._id,
                 append: true,

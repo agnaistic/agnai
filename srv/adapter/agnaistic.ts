@@ -93,6 +93,16 @@ export const handleAgnaistic: ModelAdapter = async function* (opts) {
     yield { warning: opts.subscription.warning }
   }
 
+  if (opts.subscription.preset.maintenance?.enabled) {
+    const reason = opts.subscription.preset.maintenance.reason
+    if (!reason) {
+      yield { error: `Model currently unavailable` }
+    }
+
+    yield { error: `Model currently unavailable: ${reason}` }
+    return
+  }
+
   const level = opts.user.admin ? 99999 : opts.subscription.level ?? -1
   const subPreset = opts.subscription.preset
 

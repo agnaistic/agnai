@@ -344,7 +344,7 @@ const ChatDetail: Component = () => {
         const msg = ctx.messages.viewing[last]
         if (!msg) return
         if (msg.adapter === 'image') {
-          msgStore.createImage({ sourceMsgId: msg._id })
+          imageStore.createImage({ sourceMsgId: msg._id })
         } else if (msg.characterId) {
           responseStore.retry({ chatId: msg.chatId, msgId: msg._id })
         } else {
@@ -376,8 +376,9 @@ const ChatDetail: Component = () => {
       if (ev.key === 'p' || ev.key === 'KeyP') {
         ev.preventDefault()
         const id = ctx.messages.path.slice(-1)[0]?._id
-        msgStore.createImage({
+        imageStore.createImage({
           recaption: true,
+          sourceMsgId: id,
           onImage: () =>
             imageStore.showMessageImages({
               id,

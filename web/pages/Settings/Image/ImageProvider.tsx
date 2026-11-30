@@ -46,20 +46,23 @@ export const SelectImageProvider: Component<{
   ctx: ImageContext
   editable?: boolean
   prefix?: string
+  selectedId?: string
   onSelect?: (opt: CustomOption) => void
 }> = (props) => {
   const state = userStore((s) => ({ providers: s.user?.imageProviders || [] }))
   const [_current, setCurrent] = createSignal({ id: '', model: '' })
 
   const providerName = createMemo(() => {
-    if (!props.ctx.current.provider?._id) return 'Provider: None'
+    const id = props.selectedId || props.ctx.current.provider._id
+    if (!id) return 'Provider: None'
 
     if (props.ctx.current.provider._id && !props.ctx.edit.provider._id) {
       return `Provider: New Provider...`
     }
 
-    const type = getImageProviderName(props.ctx.current.provider.type) || ''
-    const name = props.ctx.current.provider.name || ''
+    const current = state.providers.find((p) => p._id === id)
+    const type = getImageProviderName(current?.type || '') || ''
+    const name = current?.name || ''
 
     if (type && name && name.trim() !== type) {
       if (props.prefix) return `${props.prefix}: ${type} - ${name}`

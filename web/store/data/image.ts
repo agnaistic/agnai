@@ -115,7 +115,7 @@ export function createCaptionInferenceSignal(opts: Omit<ImagePromptOpts, 'messag
 
   const generate = async (messageId: string, signal?: AbortController) => {
     const ents = getImagePromptEntities(messageId)
-    helper.update({ preset: ents.preset })
+    helper.update({ preset: ents.preset, messageId })
 
     let focus = opts.question
     if (!focus) {
@@ -133,6 +133,7 @@ export function createCaptionInferenceSignal(opts: Omit<ImagePromptOpts, 'messag
     )
 
     const stream = await helper.send({
+      messageId,
       prompt: template,
       preset: ents.preset,
       signal,
@@ -282,34 +283,32 @@ async function dispatchImage(req: ImageRequestEntities, opts: GenerateOpts, requ
 
   if (req.provider?.local && req.provider.type === 'swarm') {
     const signal = opts.signal || new AbortController()
-    imageStore.setState({ signal })
 
     const result = await swarmApi.generateImageWS(req.request, {
       signal,
       onDone: () => imageStore.setState({ preview: undefined }),
       onError: () => imageStore.setState({ preview: undefined }),
-      onPreview: (step) => imageStore.setState({ preview: step }),
+      onPreview: (step) => imageStore.setState({ preview: { ...step, signal } }),
     })
 
     return result
   }
 
-  const res = await api.post<{ success: boolean; output?: string; error?: string }>(
-    `/chat/${opts.chatId}/image`,
-    {
-      sync: true,
-      prompt: req.request.prompt,
-      messageId: opts.messageId,
-      ephemeral: opts.ephemeral,
-      append: opts.append,
-      source: opts.source,
-      chatId: opts.chatId,
-      characterId: req.entities.message?.characterId,
-      parent: opts.parent,
-      requestId,
-      user: req.entities.user,
-    }
-  )
+  const url = opts.chatId ? `/chat/${opts.chatId}/image` : `/character/image`
+
+  const res = await api.post<{ success: boolean; output?: string; error?: string }>(url, {
+    sync: true,
+    prompt: req.request.prompt,
+    messageId: opts.messageId,
+    ephemeral: opts.ephemeral,
+    append: opts.append,
+    source: opts.source,
+    chatId: opts.chatId,
+    characterId: req.entities.message?.characterId,
+    parent: opts.parent,
+    requestId,
+    user: req.entities.user,
+  })
 
   if (res.error) {
     throw new Error(res.error)

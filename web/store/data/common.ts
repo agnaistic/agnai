@@ -2,7 +2,7 @@ import { getStore } from '../create'
 import { toastStore } from '../toasts'
 import { ModelFormat, replaceTags } from '/common/presets/templates'
 import { AppSchema } from '/common/types'
-import { deepClone, getSubscriptionModelLimits, trimSentence } from '/common/util'
+import { deepClone, findOne, getSubscriptionModelLimits, trimSentence } from '/common/util'
 import { getBotsForChat, getChatPreset } from '/web/pages/Chat/util'
 import { getUserPreset } from '/web/shared/adapter'
 import { getPresetConnection } from '/common/providers'
@@ -297,13 +297,9 @@ export function getActivePresets(chat?: AppSchema.Chat, user?: AppSchema.User) {
     applySubscriptionAdjustment(preset)
   }
 
-  const json = user.jsonPreset ? allPresets.find((p) => p._id === user.jsonPreset) : undefined
-  const summary = user.summaryPreset
-    ? allPresets.find((p) => p._id === user.summaryPreset)
-    : undefined
-  const chargen = user.chargenPreset
-    ? allPresets.find((p) => p._id === user.chargenPreset)
-    : undefined
+  const json = user.jsonPreset ? findOne(user.jsonPreset, allPresets) : undefined
+  const summary = user.summaryPreset ? findOne(user.summaryPreset, allPresets) : undefined
+  const chargen = user.chargenPreset ? findOne(user.chargenPreset, allPresets) : undefined
 
   if (json?.providerId) json.thirdPartyModel = json.providerModels?.[json.providerId]
   if (summary?.providerId) summary.thirdPartyModel = summary.providerModels?.[summary.providerId]

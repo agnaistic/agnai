@@ -49,6 +49,18 @@ async function getSessionId(hostname: string | undefined) {
   return session.session_id as string
 }
 
+async function interuptAll(hostname: string | undefined, sessionId: string) {
+  const res = (await fetch(getUrl({ host: hostname, path: '/InterruptAll' }), {
+    method: 'post',
+    body: JSON.stringify({ session_id: sessionId, other_sessions: false }),
+    headers: { 'content-type': 'application/json' },
+  }).then((res) => res.json())) as {
+    success: boolean
+  }
+
+  return res
+}
+
 async function getModelList(hostname?: string, subtype?: string) {
   const session_id = await getSessionId(hostname)
 
@@ -102,11 +114,12 @@ async function generateImageWS(
   let done = false
 
   if (events?.signal) {
-    events.signal.signal.onabort = () => {
+    events.signal.signal.onabort = async () => {
       if (done) return
-      ws.close()
       done = true
+      console.log('Cancelling SwarmUI image generation')
       events.onError?.(`Image generation cancelled`)
+      await interuptAll(req.provider.url, payload.session_id)
     }
   }
 

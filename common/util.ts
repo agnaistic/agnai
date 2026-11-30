@@ -159,10 +159,12 @@ export function exclude<T extends { _id: string }>(list: T[], ids: string[]) {
   return list.filter((item) => !set.has(item._id))
 }
 
-export function findOne<T extends { _id: string }>(id: string, list: T[]): T | void {
+export function findOne<T extends { _id: string }>(id: string, list: T[]): T | undefined {
   for (const item of list) {
     if (item._id === id) return item
   }
+
+  return
 }
 
 export function findLast<T>(list: T[], pred: (value: T) => boolean) {

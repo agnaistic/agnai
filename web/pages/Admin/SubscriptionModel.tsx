@@ -75,6 +75,9 @@ export const SubscriptionModel: Component = () => {
   const [edit, setEdit] = createSignal(false)
   const [deleting, setDeleting] = createSignal(false)
   const [replacing, setReplacing] = createSignal(false)
+  const [maint, setMaint] = createSignal(false)
+  const [maintReason, setMaintReason] = createSignal('')
+
   const [state, setters] = usePresetContext({ anonymous: true })
 
   const onEdit = (preset: AppSchema.SubscriptionModel) => {
@@ -166,6 +169,11 @@ export const SubscriptionModel: Component = () => {
     const presetData = getSubPresetForm(state.current)
     const body: any = { ...presetData, levels: state.current.levels }
 
+    body.maintenance = {
+      enabled: maint(),
+      reason: maintReason(),
+    }
+
     body.thirdPartyFormat = body.thirdPartyFormat || (null as any)
 
     if (!body.service) {
@@ -224,6 +232,7 @@ export const SubscriptionModel: Component = () => {
                     disabled
                     class="hidden"
                   />
+
                   <TextInput
                     fieldName="name"
                     label="Name"
@@ -246,18 +255,63 @@ export const SubscriptionModel: Component = () => {
                     parentClass="mb-2"
                   />
 
-                  <TextInput
-                    fieldName="subApiKey"
-                    label="API Key"
-                    helperText="(Optional) API Key for your AI service if applicable."
-                    placeholder={
-                      state.current.subApiKeySet ? 'API Key is set' : 'API Key is not set'
-                    }
-                    value={state.current.subApiKey}
-                    onChange={(ev) => setters.setState({ subApiKey: ev.currentTarget.value })}
-                    required
-                    parentClass="mb-2"
-                  />
+                  <Card class="flex w-full flex-col items-start">
+                    <div class="flex w-fit">
+                      <Toggle
+                        label="Maintenance Mode"
+                        value={maint()}
+                        onChange={(ev) => setMaint(ev)}
+                      />
+                    </div>
+                    <TextInput
+                      class="w-full"
+                      label="Maintenance Reason"
+                      value={maintReason()}
+                      onChange={(ev) => setMaintReason(ev.currentTarget.value)}
+                      parentClass="w-full"
+                      placeholder="Why the model is unavailable"
+                    />
+                  </Card>
+
+                  <Card class="flex flex-col gap-2">
+                    <Select
+                      label="Service"
+                      value={state.current.service}
+                      items={[
+                        { label: 'Agnaistic', value: 'agnaistic' },
+                        { label: 'Third-Party', value: 'third-party' },
+                        { label: 'OpenRouter', value: 'openrouter' },
+                        { label: 'OpenRouter (Completions)', value: 'openrouter-completion' },
+                        { label: 'OpenAI', value: 'openai' },
+                        { label: 'Textgen WebUI', value: 'ooba' },
+                        { label: 'Kobold.cpp', value: 'kobold' },
+                        { label: 'Horde', value: 'horde' },
+                        { label: 'Claude', value: 'claude-v2' },
+                      ]}
+                    />
+
+                    <TextInput
+                      label="Third Party Model"
+                      helperText="Model ID for non-Agnaistic services"
+                      value={state.current.thirdPartyModel}
+                      onChange={(ev) =>
+                        setters.setState({ thirdPartyModel: ev.currentTarget.value })
+                      }
+                    />
+
+                    <TextInput
+                      fieldName="subApiKey"
+                      label="API Key"
+                      helperText="(Optional) API Key for your AI service if applicable."
+                      placeholder={
+                        state.current.subApiKeySet ? 'API Key is set' : 'API Key is not set'
+                      }
+                      value={state.current.subApiKey}
+                      onChange={(ev) => setters.setState({ subApiKey: ev.currentTarget.value })}
+                      required
+                      parentClass="mb-2"
+                    />
+                  </Card>
 
                   <Card>
                     <TextInput
@@ -277,7 +331,7 @@ export const SubscriptionModel: Component = () => {
                     />
                   </Card>
 
-                  <Card class="mt-4">
+                  <Card class="mt-4" hide={state.current.service !== 'agnaistic'}>
                     <TextInput
                       fieldName="subModel"
                       label="Model"
