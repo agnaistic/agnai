@@ -345,10 +345,10 @@ async function handleImage(body: {
   messageId: string
   requestId: string
 }) {
-  let { chatId, image, messageId, requestId } = body
+  let { image, messageId, requestId } = body
   if (!messageId) return
 
-  const { msgs, imagesSaved, activeChatId } = msgStore.getState()
+  const { msgs, imagesSaved } = msgStore.getState()
 
   const isImageUrl =
     image?.startsWith('/asset') ||
