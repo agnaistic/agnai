@@ -4,7 +4,7 @@ import { getStore } from '../create'
 import { cleanPrompt, neat, wait } from '/common/util'
 import { localApi } from './storage'
 import { localEmit, subscribe } from '../socket'
-import { getAssetUrl, Require } from '/web/shared/util'
+import { getAssetUrl } from '/web/shared/util'
 import { v4 } from 'uuid'
 import { md5 } from './md5'
 import { getImagePromptEntities } from './common'
@@ -213,13 +213,17 @@ export async function getImageModelList(opts: {
 }
 
 export async function generateImage(
-  opts: Require<GenerateOpts, 'messageId'>,
+  opts: GenerateOpts,
   callbacks?: { onSummary?: (summary: string) => void; onTick?: TickHandler }
 ) {
+  if (!opts.messageId && !opts.prompt) {
+    return localApi.error(`Cannot create image caption: No message ID provided`)
+  }
+
   const result = opts.prompt
     ? await localApi.result({ response: opts.prompt })
     : await generateImagePrompt({
-        messageId: opts.messageId,
+        messageId: opts.messageId!,
         onTick: callbacks?.onTick,
         question: opts.question,
       })

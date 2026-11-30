@@ -171,11 +171,6 @@ export const imageStore = createStore<ImageState>('image', {
       if (imgWaiting) return
 
       const messageId = opts.sourceMsgId
-      if (!messageId) {
-        toastStore.warn(`Cannot generate chat image: No message ID available`)
-        return
-      }
-
       const summaryPrompt = messageId && !opts.prompt ? getMessageImagePrompt(messageId) : undefined
 
       const signal = new AbortController()
@@ -205,7 +200,7 @@ export const imageStore = createStore<ImageState>('image', {
             const next = (imgWaiting?.pos || 1) + 1
             imageStore.setState({ imgWaiting: { ...imgWaiting!, pos: next } })
 
-            if (!opts.prompt) {
+            if (!opts.prompt && messageId) {
               await msgStore.editMessageProp(messageId, { imagePrompt: summary })
             }
 
@@ -215,18 +210,21 @@ export const imageStore = createStore<ImageState>('image', {
       )
 
       if (res.result?.content) {
-        await handleImage({
-          chatId: activeChatId,
-          image: res.result.content,
-          messageId,
-          requestId: res.result.requestId,
-        })
+        if (messageId) {
+          await handleImage({
+            chatId: activeChatId,
+            image: res.result.content,
+            messageId,
+            requestId: res.result.requestId,
+          })
+        }
 
         opts.onImage?.(res.result.content)
       }
 
+      yield { imgWaiting: undefined }
+
       if (res.error) {
-        yield { imgWaiting: undefined }
         console.log('[wait] create-img err')
 
         if (opts.onError) {
@@ -390,16 +388,10 @@ async function handleImage(body: {
 
   const extras = (msg.extras || []).slice().concat(cacheId ? cacheId : image)
   msgHelpers.applyGraphUpdates({ updates: [{ _id: messageId, extras }] })
-
-  if (chatId === activeChatId) {
-    console.log('[wait] handle-img')
-    imageStore.setState({ imgWaiting: undefined })
-  }
 }
 
 subscribe('image-failed', { chatId: 'string', error: 'string' }, (body) => {
   console.log('[wait] img-failed')
-  imageStore.setState({ imgWaiting: undefined })
   toastStore.error(body.error)
 })
 

@@ -25,7 +25,7 @@ import Trash from 'lucide-solid/icons/trash'
 import WandSparkles from 'lucide-solid/icons/wand-sparkles'
 import { cleanPrompt, hydrateTemplate } from '/common/util'
 import { RelativeSpinner } from '/web/shared/Loading'
-import { createCaptionInferenceSignal, imageApi } from '/web/store/data/image'
+import { createCaptionInferenceSignal } from '/web/store/data/image'
 import { getStore } from '/web/store/create'
 import { createStore, SetStoreFunction } from 'solid-js/store'
 import { ChatImageSettings, useCurrentChatImageSettings } from '../Settings/Image/ImageSettings'
@@ -39,6 +39,7 @@ import { TickHandler } from '/common/prompt'
 import { ImageModel } from '../Settings/Image/ImageModel'
 import { ImagePreset } from '../Settings/Image/ImagePreset'
 import { StopCircle } from 'lucide-solid'
+import { v4 } from 'uuid'
 
 const log = debug('image-modal')
 
@@ -268,28 +269,37 @@ const ImageCollectionModal: Component<{}> = (props) => {
 
     try {
       // If the source is a message, use the standardized message flow
-      if (store.src?.messageId) {
-        await imageStore.createImage({
-          prompt: imagePrompt,
-          sourceMsgId: store.src.messageId,
-          append: true,
-          onImage: (image) => reel.reload(),
-          onPrompt: (prompt) => update('prompt', prompt),
-          onTick: (text, state) => {
-            if (state !== 'partial' && state !== 'done') return
-            update('prompt', text)
-          },
-        })
-      } else {
-        const result = await imageApi.generateImageAsync(imagePrompt, {
-          model: '',
-          noAffix: false,
-        })
-        await reel.addImage(result.image, {
-          id: result.file.name,
-          prompt: imagePrompt,
-        })
-      }
+
+      await imageStore.createImage({
+        prompt: imagePrompt,
+        sourceMsgId: store.src?.messageId,
+        append: true,
+        onImage: async (image) => {
+          if (store.src?.messageId) {
+            reel.reload()
+            return
+          }
+
+          await reel.addImage(image, {
+            id: v4() + '.png',
+            prompt: imagePrompt,
+          })
+        },
+        onPrompt: (prompt) => update('prompt', prompt),
+        onTick: (text, state) => {
+          if (state !== 'partial' && state !== 'done') return
+          update('prompt', text)
+        },
+      })
+
+      // const result = await imageApi.generateImageAsync(imagePrompt, {
+      //   model: '',
+      //   noAffix: false,
+      // })
+      // await reel.addImage(result.image, {
+      //   id: result.file.name,
+      //   prompt: imagePrompt,
+      // })
     } catch (ex: any) {
       toastStore.error(`Image Generation Error: ${ex.message || ex}`)
       console.error(ex)
