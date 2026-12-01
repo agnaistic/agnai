@@ -1,4 +1,4 @@
-import { Component, createEffect, createMemo, createSignal, For, on, Show } from 'solid-js'
+import { Component, createEffect, createMemo, createSignal, For, on } from 'solid-js'
 import { AppSchema } from '/common/types'
 import { getAssetUrl, storage } from '/web/shared/util'
 import { getMessageImages, msgStore } from '/web/store/message'
