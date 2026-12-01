@@ -38,8 +38,8 @@ import { useImageContext } from '../Settings/Image/image-context'
 import { TickHandler } from '/common/prompt'
 import { ImageModel } from '../Settings/Image/ImageModel'
 import { ImagePreset } from '../Settings/Image/ImagePreset'
-import { StopCircle } from 'lucide-solid'
 import { v4 } from 'uuid'
+import { ImagePreview } from './ImagePreview'
 
 const log = debug('image-modal')
 
@@ -378,20 +378,7 @@ const ImageCollectionModal: Component<{}> = (props) => {
           )}
         </For>
       </div>
-      <div class="relative flex w-full justify-center">
-        <Show when={store.preview}>
-          <img src={store.preview?.base64} />
-          <Show when={store.preview?.signal}>
-            <button
-              onClick={() => imageStore.cancelImage()}
-              class="icon-button absolute"
-              style={{ top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
-            >
-              <StopCircle />
-            </button>
-          </Show>
-        </Show>
-      </div>
+      <ImagePreview />
     </div>
   )
 
