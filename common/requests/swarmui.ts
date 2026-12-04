@@ -64,6 +64,12 @@ async function interuptAll(hostname: string | undefined, sessionId: string) {
 async function getModelList(hostname?: string, subtype?: string) {
   const session_id = await getSessionId(hostname)
 
+  await fetch(getUrl({ host: hostname, path: 'TriggerRefresh' }), {
+    method: 'post',
+    body: JSON.stringify({ session_id, strong: true, refreshType: null }),
+    headers: { 'content-type': 'application/json' },
+  }).catch(() => null)
+
   const res = (await fetch(getUrl({ host: hostname, path: '/ListModels' }), {
     method: 'post',
     body: JSON.stringify({ session_id, path: '', depth: 10, subtype }),

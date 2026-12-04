@@ -35,6 +35,8 @@ export const ImageModel: Component<{
       opts.push({ label: model, value: model })
     }
 
+    list.sort((l, r) => l.label.toLowerCase().localeCompare(r.label.toLocaleLowerCase()))
+
     return opts.concat(list)
   })
 
