@@ -62,6 +62,11 @@ export const KNOWN_PROVIDERS: Record<string, ProviderDefinition> = {
     url: 'https://api.deepseek.com/v1',
     formats: [{ type: 'format', value: 'openai-chatv2' }],
   },
+  lunomi: {
+    name: 'Lunomi',
+    url: 'https://api.lunomi.io/v1',
+    formats: [{ type: 'format', value: 'openai-chatv2' }],
+  },
   nanogpt: {
     name: 'NanoGPT',
     url: 'https://nano-gpt.com/api/v1',
