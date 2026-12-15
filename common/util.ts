@@ -45,6 +45,25 @@ export function uniqueBy<T>(list: T[], key: keyof T) {
   return next
 }
 
+export function applyProp<T extends {}, U extends keyof T>(
+  obj: NonNullable<T>,
+  prop: U,
+  value: NonNullable<T>[U],
+  fallback?: NonNullable<T>
+): NonNullable<T> {
+  if (!obj && !fallback) {
+    throw new Error(
+      `Unable to apply property '${
+        prop as string
+      }': Parent object missing with no fallback (Contact support)`
+    )
+  }
+
+  const next: any = obj ? { ...obj } : { ...fallback }
+  next[prop] = value
+  return next
+}
+
 // this is an edited and inverted ver of https://stackoverflow.com/a/70385497
 export function incompleteJson(data: string) {
   if (data?.startsWith('{') && !data.endsWith('}')) return true

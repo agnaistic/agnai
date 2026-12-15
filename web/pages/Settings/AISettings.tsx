@@ -1,6 +1,5 @@
-import { presetStore, settingStore, userStore } from '../../store'
+import { settingStore, userStore } from '../../store'
 import { Component, Show, createMemo, createSignal } from 'solid-js'
-import { AutoPreset, getPresetOptions } from '../../shared/adapter'
 import { A } from '@solidjs/router'
 import { Card, SolidCard } from '/web/shared/Card'
 import { PresetSelect } from '/web/shared/PresetSelect'

@@ -32,6 +32,7 @@ import PresetSettings from '/web/shared/PresetSettings'
 import { FormLabel } from '/web/shared/FormLabel'
 import { defaultPresets, isDefaultPreset, presetDefaults } from '/common/default-preset'
 import { getSubPresetForm, usePresetContext } from '/web/store/preset-context'
+import { CustomSelect } from '/web/shared/CustomSelect'
 
 const emptyPreset: AppSchema.GenSettings = {
   ...presetDefaults,
@@ -65,6 +66,8 @@ const tokenizers = [
   { label: 'DeepSeek', value: 'deepseek' },
 ]
 
+type Maintenance = NonNullable<AppSchema.SubscriptionModel['maintenance']>
+
 export const SubscriptionModel: Component = () => {
   const { updateTitle } = setComponentPageTitle('Subscription Model')
 
@@ -75,10 +78,17 @@ export const SubscriptionModel: Component = () => {
   const [edit, setEdit] = createSignal(false)
   const [deleting, setDeleting] = createSignal(false)
   const [replacing, setReplacing] = createSignal(false)
-  const [maint, setMaint] = createSignal(false)
-  const [maintReason, setMaintReason] = createSignal('')
 
   const [state, setters] = usePresetContext({ anonymous: true })
+
+  const maint = <T extends keyof Maintenance>(prop: T, value: Maintenance[T]) => {
+    const next = state.current.maintenance
+      ? { ...state.current.maintenance }
+      : { enabled: false, fallback: '', reason: '' }
+
+    next[prop] = value
+    setters.setState('maintenance', next)
+  }
 
   const onEdit = (preset: AppSchema.SubscriptionModel) => {
     nav(`/admin/subscriptions/${preset._id}`)
@@ -92,6 +102,21 @@ export const SubscriptionModel: Component = () => {
     items: subs.map<Option>((p) => ({ label: p.name, value: p._id })),
     editing: subs.find((pre) => pre._id === query.preset || params.id),
   }))
+
+  const fallbackOptions = createMemo(() => {
+    const list = [{ label: 'No Fallback', value: '' }].concat(
+      presets.subs.map((sub) => ({ label: `[${sub._id.slice(0, 4)}] ${sub.name}`, value: sub._id }))
+    )
+    return list
+  })
+
+  const fallbackSelected = createMemo(() => {
+    if (!state.current.maintenance?.fallback) return 'No Fallback'
+    const match = presets.subs.find((s) => state.current.maintenance?.fallback === s._id)
+
+    if (!match) return 'No Fallback - ' + state.current.maintenance.fallback
+    return `[${match._id.slice(0, 4)}] ${match.name}`
+  })
 
   createEffect(
     on(
@@ -168,11 +193,6 @@ export const SubscriptionModel: Component = () => {
 
     const presetData = getSubPresetForm(state.current)
     const body: any = { ...presetData, levels: state.current.levels }
-
-    body.maintenance = {
-      enabled: maint(),
-      reason: maintReason(),
-    }
 
     body.thirdPartyFormat = body.thirdPartyFormat || (null as any)
 
@@ -255,21 +275,28 @@ export const SubscriptionModel: Component = () => {
                     parentClass="mb-2"
                   />
 
-                  <Card class="flex w-full flex-col items-start">
+                  <Card class="flex w-full flex-col items-start gap-2">
                     <div class="flex w-fit">
                       <Toggle
                         label="Maintenance Mode"
-                        value={maint()}
-                        onChange={(ev) => setMaint(ev)}
+                        value={state.current.maintenance?.enabled ?? false}
+                        onChange={(ev) => maint('enabled', ev)}
                       />
                     </div>
                     <TextInput
                       class="w-full"
                       label="Maintenance Reason"
-                      value={maintReason()}
-                      onChange={(ev) => setMaintReason(ev.currentTarget.value)}
+                      value={state.current.maintenance?.reason || ''}
+                      onChange={(ev) => maint('reason', ev.currentTarget.value)}
                       parentClass="w-full"
-                      placeholder="Why the model is unavailable"
+                      placeholder="Why the model is unavailable: Will be sent to the user"
+                    />
+                    <CustomSelect
+                      label="Fallback Model"
+                      selected={state.current.maintenance?.fallback || ''}
+                      options={fallbackOptions()}
+                      onSelect={(opt) => maint('fallback', opt.value)}
+                      buttonLabel={fallbackSelected()}
                     />
                   </Card>
 
