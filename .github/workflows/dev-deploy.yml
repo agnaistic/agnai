@@ -1,4 +1,4 @@
-name: Deploy to DEV
+name: Deploy to DEV (Web Only)
 
 on: workflow_dispatch
 
@@ -7,8 +7,8 @@ permissions:
 
 env:
   IMAGE_NAME: agnaistic
-  node-version: '18.4.0'
-  pnpm-version: 8.6.0
+  node-version: '22.14.0'
+  pnpm-version: 10.6.1
 
 jobs:
   build:
@@ -46,10 +46,10 @@ jobs:
         env:
           INJECT_SCRIPT: ${{ secrets.INJECT_SCRIPT }}
         run: |
+          # cp dist/index.html dist/original.html
+          node .github/inject.js ${{ github.sha }}
           pnpm run build:server
           pnpm run build:prod
-          cp dist/index.html dist/original.html
-          node .github/inject.js
 
       - name: Publish to DEV
         uses: shallwefootball/s3-upload-action@master

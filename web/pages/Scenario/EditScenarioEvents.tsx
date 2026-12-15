@@ -1,7 +1,11 @@
 import { Component, For, Index, Match, Show, Switch, createMemo, onMount } from 'solid-js'
 import { scenarioStore } from '../../store'
 import Button from '../../shared/Button'
-import { ChevronDown, ChevronUp, Plus, Save, X } from 'lucide-solid'
+import ChevronDown from 'lucide-solid/icons/chevron-down'
+import ChevronUp from 'lucide-solid/icons/chevron-up'
+import Plus from 'lucide-solid/icons/plus'
+import Save from 'lucide-solid/icons/save'
+import X from 'lucide-solid/icons/x'
 import { useNavigate } from '@solidjs/router'
 import TextInput from '../../shared/TextInput'
 import { AppSchema, NewScenario } from '/common/types'
@@ -224,12 +228,24 @@ const EditScenarioEvents: Component<{
                       <div class="flex gap-2">
                         <div class="ml-2 flex flex-col justify-center space-y-1">
                           <Show when={index !== 0}>
-                            <button class="ml-2" onClick={() => moveItem(index, -1)}>
+                            <button
+                              class="ml-2"
+                              onClick={(ev) => {
+                                ev.preventDefault()
+                                moveItem(index, -1)
+                              }}
+                            >
                               <ChevronUp size={16} />
                             </button>
                           </Show>
                           <Show when={index !== props.state.entries.length - 1}>
-                            <button class="ml-2" onClick={() => moveItem(index, 1)}>
+                            <button
+                              class="ml-2"
+                              onClick={(ev) => {
+                                ev.preventDefault()
+                                moveItem(index, 1)
+                              }}
+                            >
                               <ChevronDown size={16} />
                             </button>
                           </Show>

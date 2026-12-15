@@ -13,4 +13,8 @@ export const defaultFlags = {
   folders: false,
   sounds: false,
   google: false,
+  reschema: false,
+  forceAds: false,
+  softdel: false,
+  sagas: false,
 } satisfies { [key: string]: boolean }

@@ -1,6 +1,13 @@
 import { A } from '@solidjs/router'
 import { assertValid } from '/common/valid'
-import { Download, Plus, Trash, Upload, X, Edit, FileX, FileCheck } from 'lucide-solid'
+import Download from 'lucide-solid/icons/download'
+import Plus from 'lucide-solid/icons/plus'
+import Trash from 'lucide-solid/icons/trash'
+import Upload from 'lucide-solid/icons/upload'
+import X from 'lucide-solid/icons/x'
+import Edit from 'lucide-solid/icons/square-pen'
+import FileX from 'lucide-solid/icons/file-x'
+import FileCheck from 'lucide-solid/icons/file-check'
 import { Component, createSignal, For, onMount, Show } from 'solid-js'
 import { AppSchema } from '../../../common/types/schema'
 import Button from '../../shared/Button'
@@ -111,7 +118,7 @@ type STExportedBook = {
 }
 
 export const EmbedsTab: Component = (props) => {
-  const state = memoryStore()
+  const state = memoryStore((s) => ({ embeds: s.embeds }))
   const [editing, setEditing] = createSignal<string>()
   const [deleting, setDeleting] = createSignal<string>()
 
@@ -131,7 +138,7 @@ export const EmbedsTab: Component = (props) => {
                 >
                   {each.state === 'loaded' ? <FileCheck /> : <FileX class="text-gray-500" />}
                 </div>
-                <div class="ellipsis font-bold">{each.id}</div>
+                <div class="ellipsis font-bold">{each.name}</div>
               </SolidCard>
 
               <div class="icon-button" onClick={() => setEditing(each.id)}>
@@ -157,7 +164,7 @@ export const EmbedsTab: Component = (props) => {
 }
 
 export const BooksTab: Component = (props) => {
-  const state = memoryStore()
+  const state = memoryStore((s) => ({ books: s.books }))
   const [showImport, setImport] = createSignal(false)
   const [deleting, setDeleting] = createSignal<AppSchema.MemoryBook>()
 
@@ -191,12 +198,11 @@ export const BooksTab: Component = (props) => {
         <Button onClick={() => setImport(true)}>
           <Upload /> Import Book
         </Button>
-        <A href="/memory/new">
-          <Button>
-            <Plus />
-            Create Book
-          </Button>
-        </A>
+
+        <Button href="/memory/new">
+          <Plus />
+          Create Book
+        </Button>
       </div>
 
       <Show when={!state.books.list.length}>

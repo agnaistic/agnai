@@ -4,8 +4,15 @@ import { Component, Index, Show, createEffect, createMemo, on } from 'solid-js'
 import { Pill, SolidCard } from './Card'
 import Select from './Select'
 import TextInput from './TextInput'
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash } from 'lucide-solid'
+import ArrowDown from 'lucide-solid/icons/arrow-down'
+import ArrowUp from 'lucide-solid/icons/arrow-up'
+import Eye from 'lucide-solid/icons/eye'
+import EyeOff from 'lucide-solid/icons/eye-off'
+import Plus from 'lucide-solid/icons/plus'
+import Trash from 'lucide-solid/icons/trash'
 import Button from './Button'
+import { SCHEMA_VARS } from '/common/guidance/json-schema'
+import { useMobileDetect } from './hooks'
 
 export const JsonSchema: Component<{
   inherit?: JsonField[]
@@ -27,10 +34,15 @@ export const JsonSchema: Component<{
     )
   )
 
-  createEffect(() => {
-    const fields = state.fields
-    props.update(fields)
-  })
+  createEffect(
+    on(
+      () => state.fields,
+      () => {
+        const fields = state.fields
+        props.update(fields)
+      }
+    )
+  )
 
   const addField = () =>
     setState(
@@ -62,8 +74,13 @@ export const JsonSchema: Component<{
 
   const update = (update: Partial<JsonField>, index: number) => {
     const next = state.fields.map((f, i) => {
-      if (i === index) return { ...f, ...update }
-      return f
+      if (i !== index) return f
+
+      if (update.name && !!f.name?.trim()) {
+        props.onNameChange?.(f.name, update.name)
+      }
+
+      return { ...f, ...update }
     })
 
     setState({ fields: next })
@@ -71,16 +88,46 @@ export const JsonSchema: Component<{
 
   const updateType = (update: Partial<JsonType>, index: number) => {
     const next = state.fields.map((f, i) => {
-      if (i === index) return { ...f, type: { ...f.type, ...update } }
-      return f
+      if (i !== index) return f
+      return { ...f, type: { ...f.type, ...update } }
     })
 
     setState({ fields: next as any })
   }
 
+  const pills = createMemo(() => {
+    const entries = Object.entries(SCHEMA_VARS)
+
+    return entries.map(([key, value]) => (
+      <>
+        <span class="font-bold">%{key}%</span>: {value}
+      </>
+    ))
+  })
+
   return (
     <>
       <div class="flex flex-col gap-2">
+        <div class="flex flex-col gap-1">
+          <div>
+            <span class="font-bold">Alias: </span>
+            <span>
+              A short-hand name that you can reference in Prompt Templates. E.g.{' '}
+              <code class="text-sm">{'{{json.my-alias-name}}'}</code>
+            </span>
+          </div>
+          <div class="font-bold">Variables:</div>
+          <div class="flex flex-wrap gap-1">
+            {pills().map((pill) => (
+              <Pill small>{pill}</Pill>
+            ))}
+          </div>
+          <div>
+            <span class="font-bold">Example: </span>
+            <code class="text-sm">inner thoughts of %char%</code>
+          </div>
+        </div>
+
         <Index each={state.fields}>
           {(item, i) => (
             <SchemaField
@@ -117,43 +164,66 @@ const SchemaField: Component<{
   updateType: (partial: Partial<JsonType>, index: number) => void
 }> = (props) => {
   const border = createMemo(() => (!props.item.disabled ? 'bg-500' : 'red-800'))
+  const mobile = useMobileDetect()
 
   return (
     <div class="flex flex-col">
-      <div class="flex w-full gap-1">
-        <Pill small class="text-800 flex w-full gap-1 rounded-b-none rounded-t-md sm:w-1/2">
-          <Select
-            class="text-800 text-xs"
-            items={[
-              { label: 'Boolean', value: 'bool' },
-              { label: 'String', value: 'string' },
-              { label: 'Number', value: 'integer' },
-              { label: 'Enum', value: 'enum' },
-            ]}
-            value={props.item.type.type}
-            onChange={(ev) => props.update({ type: ev.value as any }, props.index)}
-          />
+      <div class="bg-700 flex w-full flex-col items-center justify-between gap-1 rounded-b-none rounded-t-md p-1">
+        <div class="flex w-full items-center gap-1">
+          <div class="flex w-full gap-1">
+            <Select
+              class="text-800 text-xs"
+              items={[
+                { label: 'Boolean', value: 'bool' },
+                { label: 'String', value: 'string' },
+                { label: 'Number', value: 'integer' },
+                { label: 'Enum', value: 'enum' },
+              ]}
+              value={props.item.type.type}
+              onChange={(ev) => props.updateType({ type: ev.value as any }, props.index)}
+            />
+
+            <Show when={!mobile()}>
+              <TextInput
+                placeholder="Name. E.g. brief_summary"
+                value={props.item.name}
+                class="h-8"
+                parentClass="w-full sm:"
+                onChange={(ev) => props.update({ name: ev.currentTarget.value }, props.index)}
+              />
+            </Show>
+          </div>
+
+          <div class="flex min-w-fit gap-1">
+            <Button
+              schema="clear"
+              disabled={props.index === 0}
+              onClick={() => props.moveUp(props.index)}
+            >
+              <ArrowUp size={12} />
+            </Button>
+
+            <Button
+              schema="clear"
+              disabled={props.last}
+              onClick={() => props.moveDown(props.index)}
+            >
+              <ArrowDown size={12} />
+            </Button>
+          </div>
+        </div>
+        <Show when={mobile()}>
           <TextInput
             placeholder="Name. E.g. brief_summary"
             value={props.item.name}
             class="h-8"
-            parentClass="w-full"
+            parentClass="w-full my-1"
             onChange={(ev) => props.update({ name: ev.currentTarget.value }, props.index)}
           />
-        </Pill>
-        <Button
-          schema="clear"
-          disabled={props.index === 0}
-          onClick={() => props.moveUp(props.index)}
-        >
-          <ArrowUp size={12} />
-        </Button>
-
-        <Button schema="clear" disabled={props.last} onClick={() => props.moveDown(props.index)}>
-          <ArrowDown size={12} />
-        </Button>
+        </Show>
       </div>
-      <SolidCard borderColor={border()} class="rounded-tl-none ">
+
+      <SolidCard borderColor={border()} class="rounded-tl-none rounded-tr-none">
         <div class="flex flex-col gap-2">
           <div class="flex justify-between gap-2">
             <div class="hidden w-full">
@@ -162,16 +232,25 @@ const SchemaField: Component<{
                 placeholder="(Optional) Title. E.g. Brief Chat Summary"
                 value={props.item.type.title}
                 parentClass="w-full"
+                onChange={(ev) => props.updateType({ title: ev.currentTarget.value }, props.index)}
               />
               <TextInput
                 fieldName={`${props.index}.description`}
                 value={props.item.type.description}
                 placeholder="(Optional) Description"
                 parentClass="w-1/2 hidden"
+                onChange={(ev) =>
+                  props.updateType({ description: ev.currentTarget.value }, props.index)
+                }
               />
             </div>
 
             <div class="flex gap-2">
+              <TextInput
+                prelabel="Alias"
+                value={props.item.alias || ''}
+                onChange={(ev) => props.update({ alias: ev.currentTarget.value }, props.index)}
+              />
               <Button
                 size="md"
                 schema={!props.item.disabled ? 'success' : 'hollow'}
@@ -214,7 +293,7 @@ const SchemaField: Component<{
             </Show>
             <Show when={props.item.type.type === 'enum'}>
               <TextInput
-                initialValue={(props.item.type as any).enum?.join(', ')}
+                value={(props.item.type as any).enum?.join(',')}
                 placeholder="(Optional) Allowed values - comma seperated"
                 parentClass="w-1/2"
                 onChange={(ev) =>

@@ -1,20 +1,25 @@
 import * as horde from '../../../common/horde-gen'
-import { createImagePrompt, getMaxImageContext } from '../../../common/image-prompt'
-import { api, isLoggedIn } from '../api'
+import { api } from '../api'
 import { getStore } from '../create'
-import { msgsApi } from './messages'
-import { AIAdapter } from '/common/adapters'
-import { decode, encode, getEncoder } from '/common/tokenize'
-import { parseTemplate } from '/common/template-parser'
-import { neat, wait } from '/common/util'
-import { AppSchema } from '/common/types'
+import { cleanPrompt, neat, wait } from '/common/util'
 import { localApi } from './storage'
-import { subscribe } from '../socket'
-import { getAssetUrl } from '/web/shared/util'
+import { localEmit, subscribe } from '../socket'
+import { getAssetUrl, Require } from '/web/shared/util'
 import { v4 } from 'uuid'
 import { md5 } from './md5'
-import { getPromptEntities, PromptEntities } from './common'
-import { genApi } from './inference'
+import { getImagePromptEntities } from './common'
+import { inferenceSignal } from './inference'
+import { TickHandler } from '/common/prompt'
+import { extractReasoning } from '/common/reasoning'
+import { swarmApi } from '/common/requests/swarmui'
+import { ImageRequestOpts } from '/srv/image/types'
+import { getImagePrompt, getImageSettings } from '/common/image'
+import { imageStore } from '../images'
+import { isChatPage } from '/web/shared/hooks'
+import { FileInputResult } from '/web/shared/FileInput'
+import { getChatImageHint } from '../prompt'
+
+export type ImageRequestEntities = Awaited<ReturnType<typeof createImageRequest>>
 
 type GenerateOpts = {
   chatId?: string
@@ -24,10 +29,11 @@ type GenerateOpts = {
   append?: boolean
   source: string
   parent?: string
+  question?: string
+  signal?: AbortController
 
   /** If true, the Image Settings prefix and suffix won't be applied */
   noAffix?: boolean
-  onDone: (image: string) => void
 }
 
 export const ALLOWED_TYPES = new Map([
@@ -36,92 +42,289 @@ export const ALLOWED_TYPES = new Map([
   ['png', 'image/png'],
   ['apng', 'image/apng'],
   ['gif', 'image/gif'],
+  ['webp', 'image/webp'],
 ])
+
+export function getImageType(image: string) {
+  for (const [ext, _mimetype] of ALLOWED_TYPES.entries()) {
+    if (image.toLowerCase().endsWith(`.${ext}`)) return { type: 'url' as const, image }
+  }
+
+  return { type: 'base64' as const, image }
+}
 
 export const imageApi = {
   generateImage,
-  generateImageWithPrompt,
+  generateImagePrompt,
   generateImageAsync,
+  getSummaryTemplate,
   dataURLtoFile,
   getImageData,
+  getSDModelList,
+  getImageModelList,
+  getImageBase64,
+  processBase64,
+  asyncImage,
+  processImageFile,
   ALLOWED_TYPES,
 }
 
-export async function generateImage({ chatId, messageId, onDone, ...opts }: GenerateOpts) {
-  const entities = await getPromptEntities()
-  const summary = opts.prompt
-    ? await localApi.result({ response: opts.prompt })
-    : await createSummarizedImagePrompt(entities)
+async function processImageFile(file: File): Promise<FileInputResult> {
+  const buf = await file.arrayBuffer()
+  const buffer = Buffer.from(buf)
+  const base64 = `data:${file.type};base64,${buffer.toString('base64')}`
 
-  if (!summary.result) {
-    return summary
+  return {
+    file,
+    content: base64,
   }
-
-  const prompt = summary.result.response
-
-  const characterId = entities.messages.reduceRight((id, msg) => id || msg.characterId)
-
-  const max = getMaxImageContext(entities.user)
-  const trimmed = await encode(prompt)
-    .then((tokens) => tokens.slice(0, max))
-    .then(decode)
-
-  const res = await api.post<{ success: boolean }>(`/chat/${chatId || entities.chat._id}/image`, {
-    prompt: trimmed,
-    user: entities.user,
-    messageId,
-    ephemeral: opts.ephemeral,
-    append: opts.append,
-    source: opts.source,
-    chatId,
-    characterId,
-    parent: opts.parent,
-  })
-  return res
 }
 
-export async function generateImageWithPrompt(opts: {
-  prompt: string
-  source: string
-  onDone: (result: { image: string; file: File; data?: string }) => void
-  onTick?: (status: horde.HordeCheck) => void
-}) {
-  const { prompt, source, onDone } = opts
-  const user = getStore('user').getState().user
+export type ImagePromptOpts = {
+  onTick?: TickHandler
+  question?: string
+  messageId: string
+  signal?: AbortController
+}
 
-  if (!user) {
-    throw new Error('Could not get user settings')
-  }
+export function createCaptionInferenceSignal(opts: Omit<ImagePromptOpts, 'messageId'>) {
+  const task = 'Image Caption'
 
-  if (!isLoggedIn() && (!user.images || user.images.type === 'horde')) {
-    try {
-      const { text: image } = await horde.generateImage(
-        user,
-        prompt,
-        user.images?.negative || horde.defaults.image.negative,
-        (status) => {
-          opts.onTick?.(status)
+  const onTick: TickHandler = (response, state) => {
+    switch (state) {
+      case 'done':
+      case 'partial': {
+        if (!response.startsWith(task + ':')) {
+          opts.onTick?.(response, state)
+          return
         }
-      )
 
-      const file = await dataURLtoFile(image)
-      const data = await getImageData(file)
+        const parsed = response.slice(task.length + 1).trim()
+        opts.onTick?.(parsed, state)
+        return
+      }
 
-      onDone({ image, file, data })
-      return localApi.result({})
-    } catch (ex: any) {
-      return localApi.error(ex.message)
+      default: {
+        opts.onTick?.(response, state)
+        return
+      }
     }
   }
 
-  const res = await api.post<{ success: boolean; requestId: string }>(`/character/image`, {
-    prompt,
-    user,
-    ephemeral: true,
-    source,
-  })
+  const helper = inferenceSignal({ onTick })
 
-  return res
+  const generate = async (messageId: string, signal?: AbortController) => {
+    const ents = getImagePromptEntities(messageId)
+    helper.update({ preset: ents.preset })
+
+    let focus = opts.question
+    if (!focus) {
+      focus = getChatImageHint()
+    }
+
+    const template = getSummaryTemplate({ task: ents.summary, generate: task, focus })
+
+    console.log(
+      'Using',
+      ents.preset.service,
+      'to summarise:',
+      ents.preset.name || '',
+      `\n${ents.summary || ''}`
+    )
+
+    const stream = await helper.send({
+      prompt: template,
+      preset: ents.preset,
+      signal,
+    })
+
+    return stream
+  }
+
+  return { ...helper, generate }
+}
+
+export async function generateImagePrompt(opts: ImagePromptOpts) {
+  const gen = createCaptionInferenceSignal(opts)
+
+  let focus = opts.question
+  if (!focus && opts.messageId) {
+    focus = getChatImageHint()
+  }
+
+  const stream = await gen.generate(opts.messageId)
+
+  const result = await stream.promise
+
+  if (result.result?.response) {
+    const { content } = extractReasoning(result.result.response)
+    if (content) {
+      result.result.response = content
+    }
+  }
+
+  const summary = result?.result?.response
+
+  console.log('Image caption: ', summary)
+  return result
+}
+
+const SD_MODEL_CACHE = new Map<string, SDModel[]>()
+
+type SDModel = { title: string; model_name: string; filename: string }
+
+export async function getSDModelList(
+  opts: { url: string; key?: string; providerId?: string },
+  force?: boolean
+) {
+  if (!force && SD_MODEL_CACHE.has(opts.url)) {
+    const models = SD_MODEL_CACHE.get(opts.url)!
+    return { models }
+  }
+
+  const res = await api.post<{ models: SDModel[] }>('/chat/sd-models', opts)
+  if (res.result) {
+    return res.result
+  }
+
+  return { models: [] }
+}
+
+export async function getImageModelList(opts: {
+  type: 'sd' | 'swarm'
+  url: string
+  key?: string
+  local?: boolean
+  providerId?: string
+}) {
+  if (opts.type === 'swarm' && opts.local) {
+    const models = await swarmApi.getModelList(opts.url)
+    const loras = await swarmApi.getModelList(opts.url, 'LoRA')
+    return { ...models, loras: loras.models }
+  }
+
+  const res = await api.post<{ models: SDModel[] }>('/chat/image-models', opts)
+  if (res.result) {
+    return res.result
+  }
+
+  return { models: [] }
+}
+
+export async function generateImage(
+  opts: Require<GenerateOpts, 'messageId'>,
+  callbacks?: { onSummary?: (summary: string) => void; onTick?: TickHandler }
+) {
+  const result = opts.prompt
+    ? await localApi.result({ response: opts.prompt })
+    : await generateImagePrompt({
+        messageId: opts.messageId,
+        onTick: callbacks?.onTick,
+        question: opts.question,
+      })
+
+  if (result.error || !result.result) {
+    return localApi.error(result.error)
+  }
+
+  const summary = result.result.response
+
+  callbacks?.onSummary?.(summary)
+
+  if (!summary.trim()) {
+    return localApi.error(`Image captioned failed to generate: Empty response received`)
+  }
+
+  const req = await createImageRequest({ prompt: summary, messageId: opts.messageId })
+  const requestId = v4()
+
+  try {
+    const image = await dispatchImage(req, opts, requestId)
+
+    const payload = {
+      type: 'image-generated',
+      chatId: opts.chatId,
+      messageId: opts.messageId,
+      image: image.content,
+      requestId,
+      source: opts.source,
+      summary,
+    }
+
+    localEmit(payload)
+    return localApi.result({ ...image, summary, messageId: opts.messageId, requestId })
+  } catch (ex: any) {
+    localEmit({ type: 'image-error', error: ex?.message || ex })
+    return localApi.error(ex?.message || ex)
+  }
+}
+
+async function dispatchImage(req: ImageRequestEntities, opts: GenerateOpts, requestId: string) {
+  if (req.provider?.type === 'horde') {
+    try {
+      const { text: image } = await horde.generateImage(
+        req.entities.user,
+        req.request.prompt,
+        req.settings!,
+        req.provider,
+        (status) => {}
+      )
+
+      const file = await dataURLtoFile(image)
+      const buffer = await file.arrayBuffer()
+      const data = await getImageData(file)
+
+      return { buffer, file, content: data }
+    } catch (ex: any) {
+      throw ex
+    }
+  }
+
+  if (req.provider?.local && req.provider.type === 'swarm') {
+    const signal = opts.signal || new AbortController()
+    imageStore.setState({ signal })
+
+    const result = await swarmApi.generateImageWS(req.request, {
+      signal,
+      onDone: () => imageStore.setState({ preview: undefined }),
+      onError: () => imageStore.setState({ preview: undefined }),
+      onPreview: (step) => imageStore.setState({ preview: step }),
+    })
+
+    return result
+  }
+
+  const res = await api.post<{ success: boolean; output?: string; error?: string }>(
+    `/chat/${opts.chatId}/image`,
+    {
+      sync: true,
+      prompt: req.request.prompt,
+      messageId: opts.messageId,
+      ephemeral: opts.ephemeral,
+      append: opts.append,
+      source: opts.source,
+      chatId: opts.chatId,
+      characterId: req.entities.message?.characterId,
+      parent: opts.parent,
+      requestId,
+      user: req.entities.user,
+    }
+  )
+
+  if (res.error) {
+    throw new Error(res.error)
+  }
+
+  if (!res.result?.output) {
+    const msg = res.result?.error || `Image generation failed to return a result`
+    throw new Error(msg)
+  }
+
+  const base64 = await imageApi.getImageBase64(res.result.output)
+  const proc = imageApi.processBase64(base64)
+
+  const buffer = await proc.file.arrayBuffer()
+  return { content: base64, file: proc.file, buffer }
 }
 
 export type ImageResult = { image: string; file: File; data?: string; error?: string }
@@ -129,6 +332,8 @@ export type ImageResult = { image: string; file: File; data?: string; error?: st
 export async function generateImageAsync(
   prompt: string,
   opts: {
+    chatId?: string
+    messageId?: string
     model?: string
     requestId?: string
     noAffix?: boolean
@@ -143,49 +348,51 @@ export async function generateImageAsync(
     throw new Error('Could not get user settings')
   }
 
-  if (!isLoggedIn() && (!user.images || user.images.type === 'horde')) {
-    try {
-      const { text: image } = await horde.generateImage(
-        user,
-        prompt,
-        user.images?.negative || '',
-        (status) => {
-          opts.onTick?.(status)
-        }
-      )
-
-      const file = await dataURLtoFile(image)
-      const data = await getImageData(file)
-
-      opts.onDone?.({ image, file, data })
-
-      return { image, file, data }
-    } catch (ex: any) {
-      throw ex
-    }
-  }
-
+  const req = await createImageRequest({ prompt, noAffix: opts.noAffix, messageId: opts.messageId })
   const requestId = opts.requestId || v4()
 
-  const promise = new Promise<ImageResult>((resolve, reject) => {
-    callbacks.set(requestId, (image) => {
-      opts.onDone?.(image)
-      if (image.error) return reject(new Error(image.error))
-      resolve(image)
-    })
-  })
+  const image = await dispatchImage(
+    req,
+    {
+      source,
+      noAffix: opts.noAffix,
+      ephemeral: true,
+      chatId: opts.chatId,
+      messageId: opts.messageId,
+    },
+    requestId
+  )
 
-  await api.post<{ success: boolean }>(`/character/image`, {
-    prompt,
-    user,
-    ephemeral: true,
-    source,
-    noAffix: opts.noAffix,
-    model: opts.model,
+  const payload = {
+    type: 'image-generated',
+    chatId: opts.chatId,
+    messageId: opts.messageId,
+    image: image.content,
     requestId,
-  })
+    source,
+  }
 
-  return promise
+  localEmit(payload)
+  opts.onDone?.({ file: image.file, image: image.content!, data: image.content })
+
+  const result: ImageResult = {
+    file: image.file,
+    image: image.content!,
+    data: image.content!,
+  }
+
+  return result
+}
+
+export async function getImageBase64(image: string) {
+  if (image.startsWith('data:')) return image
+
+  if (!image.startsWith('http')) {
+    image = getAssetUrl(image)
+  }
+
+  const base64 = await imageApi.getImageData(image)
+  return base64!
 }
 
 const callbacks = new Map<string, (result: ImageResult) => void>()
@@ -222,7 +429,9 @@ async function tryFetchImage(image: string, attempt = 1) {
   if (attempt > 10) throw new Error(`failed to download image`)
 
   try {
-    const res = await fetch(getAssetUrl(image), { cache: 'no-cache' })
+    const res = await fetch(getAssetUrl(image), {
+      cache: 'no-cache',
+    })
     if (res.status && res.status > 200) {
       await wait(3)
       return tryFetchImage(image, attempt + 1)
@@ -241,112 +450,35 @@ subscribe('image-failed', { requestId: 'string', error: 'string' }, (body) => {
   callback({ file: {} as any, image: '', error: body.error })
 })
 
-const SUMMARY_BACKENDS: { [key in AIAdapter]?: (opts: PromptEntities) => boolean } = {
-  openai: () => true,
-  novel: () => true,
-  ooba: () => true,
-  kobold: () => true,
-  openrouter: () => true,
-  claude: () => true,
-  mancer: () => true,
-  agnaistic: () => true,
-}
+function getSummaryTemplate(opts: { task: string | undefined; focus?: string; generate?: string }) {
+  const generate = opts.generate || 'Chat Summary'
+  let prompt =
+    opts.task ||
+    neat`Write an image caption of the current scene using physical descriptions without names. Respond using comma-separate BOORU TAGS.`
 
-async function createSummarizedImagePrompt(opts: PromptEntities) {
-  const handler = opts.settings?.service
-    ? SUMMARY_BACKENDS[opts.settings?.service]
-    : (_opts: any) => false
-
-  const canUseService = handler?.(opts) ?? false
-  if (canUseService && opts.user.images?.summariseChat) {
-    console.log('Using', opts.settings?.service, 'to summarise')
-
-    const summary = await getChatSummary(opts.settings, opts.user.images?.summaryPrompt)
-    console.log('Image caption: ', summary)
-    return summary
+  if (opts?.focus) {
+    prompt += `\nSpecifically focus on: ${opts.focus}`
   }
 
-  const prompt = await createImagePrompt(opts)
-  return localApi.result({ response: prompt, meta: {} })
-}
+  const prefix = ['a', 'e', 'i', 'o', 'u'].includes(generate[0].toLowerCase()) ? 'an' : 'a'
 
-async function getChatSummary(settings: Partial<AppSchema.GenSettings>, summaryPrompt?: string) {
-  const opts = await msgsApi.getActiveTemplateParts()
-  opts.limit = {
-    context: 1024,
-    encoder: await getEncoder(),
-  }
-  opts.lines = (opts.lines || []).reverse()
+  return neat`
+      <system>Your task is to generate ${prefix} ${generate} in the format that is specified by the user using the details of the conversation below at the current moment in the roleplay scenario.
+      Generate ${prefix} ${generate} using the details and conversation below.</system>
 
-  let template = getSummaryTemplate(settings.service!, summaryPrompt)
-
-  if (!template) throw new Error(`No chat summary template available for "${settings.service!}"`)
-
-  const parsed = await parseTemplate(template, opts)
-  const prompt = parsed.parsed
-  const response = await genApi.basicInference({
-    prompt,
-    settings,
-  })
-
-  return response
-}
-
-function getSummaryTemplate(service: AIAdapter, summaryPrompt?: string) {
-  switch (service) {
-    case 'novel': {
-      const prompt =
-        summaryPrompt ||
-        `Write a detailed image caption of the current scene with a description of each character's appearance`
-      return neat`
-      {{char}}'s personality: {{personality}}
-      [ Style: chat ]
-      ***
-      {{history}}
-      { ${prompt} }`
-    }
-
-    case 'openai':
-    case 'openrouter':
-    case 'claude':
-    case 'scale': {
-      const prompt =
-        summaryPrompt ||
-        `Write an image caption of the current scene including the character's appearance`
-      return neat`
-      {{personality}}
-      
-      (System note: Start of conversation)
-      {{history}}
-      
-      {{ujb}}
-      (System: ${prompt})
-      Image caption:`
-    }
-
-    case 'ooba':
-    case 'kobold':
-    case 'agnaistic': {
-      const prompt =
-        summaryPrompt ||
-        `Write an image caption of the current scene using physical descriptions without names.`
-      return neat`
-      <system>Below is an instruction that describes a task. Write a response that completes the request.</system>
-
+      <instruct>
       {{char}}'s Persona: {{personality}}
 
       The scenario of the conversation: {{scenario}}
 
-      Then the roleplay chat begins.
-  
+      Then the roleplay chat begins.</instruct>
+
       {{#each msg}}{{#if .isbot}}<bot>{{.name}}: {{.msg}}</bot>{{/if}}{{#if .isuser}}<user>{{.name}}: {{.msg}}</user>{{/if}}
       {{/each}}
 
-      <user>${prompt}</user>
+      <instruct>${prompt}</instruct>
 
-      <bot>Image caption:`
-    }
-  }
+      <assistant>${generate}:</assistant>`
 }
 
 export async function dataURLtoFile(base64: string, name?: string): Promise<File> {
@@ -384,4 +516,81 @@ export async function getImageData(file: File | Blob | string | undefined, name?
       resolve(evt.target.result.toString())
     }
   })
+}
+
+export function asyncImage(src: string) {
+  return new Promise<{ name: string; image: HTMLImageElement }>(async (resolve, reject) => {
+    const data = await getImageBase64(src)
+    const image = new Image()
+    image.setAttribute('crossorigin', 'anonymous')
+    image.src = data
+
+    image.onload = () => resolve({ name: src, image })
+    image.onerror = (ev) => reject(ev)
+  })
+}
+
+export function processBase64(base64: string) {
+  const full = base64.startsWith('data:') ? base64 : `data:image/png;base64,${base64}`
+  const blob = new Blob([full])
+  const file = new File([blob], `image_${Date.now()}.png`, { type: 'image/png' })
+  return { base64: full, file }
+}
+
+export async function createImageRequest(input: {
+  prompt: string
+  messageId?: string
+  noAffix?: boolean
+}) {
+  const ents = getImageEntities()
+  const { user } = getStore('user').getState()
+  const { preset: settings, provider } = getImageSettings(ents.chat, ents.char, ents.user)
+  const { rawPrompt, prompt } = getImagePrompt(input, settings)
+
+  const opts: ImageRequestOpts = {
+    negative: settings?.negative || '',
+    prompt,
+    raw_prompt: rawPrompt,
+    settings: settings!,
+    user: user!,
+    override: '',
+    provider,
+    params: {
+      cfg_scale: settings?.cfg,
+      clip_skip: settings?.clipSkip,
+      height: settings?.height,
+      negative: settings?.negative || '',
+      seed: settings?.seed ?? -1,
+      steps: settings?.steps,
+      width: settings?.width,
+    },
+  }
+
+  if (settings?.autofix) {
+    opts.prompt = cleanPrompt(opts.prompt)
+  }
+
+  if (!opts.params?.width || !opts.params.height) {
+    opts.params!.width = 1024
+    opts.params!.height = 1024
+  }
+
+  return { request: opts, settings, provider, entities: ents }
+}
+
+function getImageEntities(messageId?: string) {
+  const { user } = getStore('user').getState()
+  const { details, lastChatId } = getStore('chat').getState()
+  const { graph } = getStore('messages').getState()
+  const active = details[lastChatId]
+  const isChat = isChatPage()
+
+  const message = messageId ? graph.tree[messageId]?.msg : undefined
+
+  return {
+    user: user!,
+    chat: isChat ? active?.chat : undefined,
+    char: isChat ? active?.char : undefined,
+    message,
+  }
 }

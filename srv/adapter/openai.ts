@@ -1,18 +1,23 @@
-import { sanitiseAndTrim } from '/common/requests/util'
-import { ChatRole, CompletionItem, ModelAdapter } from './type'
+import { getOaiCompatibleUrl, joinUrl } from '/common/requests/util'
+import { AdapterProps, ChatRole, CompletionItem, ModelAdapter } from './type'
 import { defaultPresets } from '../../common/presets'
-import { OPENAI_CHAT_MODELS, OPENAI_MODELS } from '../../common/adapters'
-import { AppSchema } from '../../common/types/schema'
-import { config } from '../config'
 import { AppLog } from '../middleware'
-import { requestFullCompletion, toChatCompletionPayload } from './chat-completion'
+import { modelNeedsUserRoleLast, requestFullCompletion } from './chat-completion'
 import { decryptText } from '../db/util'
-import { streamCompletion } from './stream'
-import { getTokenCounter } from '../tokenize'
+import { ensureMessagesAlternate, stripImageContent } from '/common/template-messages'
+import { streamGenerator } from '/common/requests/stream'
+import { getStoppingStrings, toImageJinjaTemplate } from '/common/requests/payloads'
+import { JsonField } from '/common/prompt'
+import { adjustMessageFormatting } from './util'
 
-const baseUrl = `https://api.openai.com`
-
-type CompletionContent<T> = Array<{ finish_reason: string; index: number } & ({ text: string } | T)>
+type CompletionContent<T = {}> = Array<
+  {
+    finish_reason: string
+    index: number
+    text?: string
+    message?: { content: string; role: ChatRole }
+  } & ({ text: string } | T)
+>
 
 export type Inference = { message: { content: string; role: ChatRole } }
 
@@ -25,80 +30,205 @@ export type Completion<T = Inference> = {
   error?: { message: string }
 }
 
+const REASONING_MODELS: Record<string, boolean> = {
+  'gpt-5': true,
+  'gpt-5-2025-08-07': true,
+  'gpt-5-mini': true,
+  'gpt-5-mini-2025-08-07': true,
+  'gpt-5-nano': true,
+  'gpt-5-nano-2025-08-07': true,
+  'gpt-5.1-chat-latest': true,
+  o1: true,
+  'o1-2024-12-17': true,
+  o3: true,
+  'o3-2025-04-16': true,
+  'o3-mini': true,
+  'o3-mini-2025-01-31': true,
+  'o4-mini': true,
+  'o4-mini-2025-04-16': true,
+  'o4-mini-deep-research': true,
+  'o4-mini-deep-research-2025-06-26': true,
+}
+
 export const handleOAI: ModelAdapter = async function* (opts) {
-  const { char, members, user, prompt, log, gen, guest, kind, isThirdParty } = opts
-  const base = getBaseUrl(user, !!gen.thirdPartyUrlNoSuffix, isThirdParty)
-  const handle = opts.impersonate?.name || opts.sender?.handle || 'You'
-  if (!user.oaiKey && !base.changed) {
-    yield { error: `OpenAI request failed: No OpenAI API key not set. Check your settings.` }
-    return
+  const { user, prompt, log, gen, guest, kind, isThirdParty } = opts
+  const base = getOaiCompatibleUrl(gen, isThirdParty)
+
+  let oaiKey = gen.providerId ? gen.thirdPartyKey : gen.thirdPartyKey || user.oaiKey
+
+  if (!guest && oaiKey) {
+    oaiKey = decryptText(oaiKey)
   }
 
-  const oaiModel = gen.thirdPartyModel || gen.oaiModel || defaultPresets.openai.oaiModel
+  const oaiModel = gen.thirdPartyModel || ''
   const maxResponseLength = gen.maxTokens ?? defaultPresets.openai.maxTokens
+
+  const stops = getStoppingStrings(opts, opts.gen)
+
+  if (!base.changed) {
+    stops.splice(4, stops.length - 4)
+  }
 
   const body: any = {
     model: oaiModel,
     stream: (gen.streamResponse && kind !== 'summary') ?? defaultPresets.openai.streamResponse,
     temperature: gen.temp ?? defaultPresets.openai.temp,
     max_tokens: maxResponseLength,
+    // max_completion_tokens: maxResponseLength,
+    // max_response_tokens: maxResponseLength,
     top_p: gen.topP ?? 1,
-    stop: [`\n${handle}:`].concat(gen.stopSequences!),
+    stop: stops,
   }
 
-  body.presence_penalty = gen.presencePenalty ?? defaultPresets.openai.presencePenalty
-  body.frequency_penalty = gen.frequencyPenalty ?? defaultPresets.openai.frequencyPenalty
+  if (REASONING_MODELS[oaiModel] || opts.conn.provider?.subFormat === 'reasoning') {
+    body.max_completion_tokens = maxResponseLength
+    delete body.max_tokens
+    delete body.stop
+    body.temperature = 1
+  }
 
-  const useChat =
-    (isThirdParty && gen.thirdPartyFormat === 'openai-chat') || !!OPENAI_CHAT_MODELS[oaiModel]
+  // if (gen.service !== 'openai') {
+  //   body.min_p = gen.minP
+  //   body.top_k = gen.topK! < 1 ? undefined : gen.topK
+  //   body.top_a = gen.topA
+  //   body.repetition_penalty = gen.repetitionPenalty
+  //   body.presence_penalty = gen.presencePenalty ?? defaultPresets.openai.presencePenalty
+  //   body.frequency_penalty = gen.frequencyPenalty ?? defaultPresets.openai.frequencyPenalty
+  // }
+
+  if (opts.jsonSchema?.fields) {
+    const base: any = {}
+
+    const responseName = opts.replyAs?.name || opts.char?.name
+    if (responseName) {
+      const field = `${responseName}'s response`
+      base[field] = { type: 'string' }
+    }
+
+    const fields = opts.jsonSchema.fields.reduce((prev: any, field: JsonField) => {
+      const { disabled, name, type, ...rest } = field
+      prev[field.name] = {
+        type: type.type,
+        ...rest,
+      }
+      return prev
+    }, base as any)
+
+    // OpenAI format
+    // https://platform.openai.com/docs/guides/structured-outputs
+    const required = Object.keys(fields)
+    body.response_format = {
+      type: 'json_schema',
+      json_schema: {
+        name: 'response',
+        // type: 'object',
+        // strict: true,
+        schema: {
+          strict: true,
+          type: 'object',
+          properties: fields,
+          required,
+          additionalProperties: false,
+        },
+      },
+    }
+  }
+
+  if (isThirdParty && gen.jinjaEnabled) {
+    body.chat_template = toImageJinjaTemplate({ format: gen.modelFormat, jinja: gen.jinjaTemplate })
+  }
+
+  const isChatFormat =
+    gen.thirdPartyFormat === 'openai-chat' ||
+    gen.thirdPartyFormat == 'openai-chatv2' ||
+    gen.thirdPartyFormat === 'lm-studio'
+  const useChat = (isThirdParty && isChatFormat) || gen.service === 'openai'
+
   if (useChat) {
-    const messages: CompletionItem[] = config.inference.flatChatCompletion
-      ? [{ role: 'system', content: opts.prompt }]
-      : await toChatCompletionPayload(
-          opts,
-          getTokenCounter('openai', OPENAI_MODELS.Turbo),
-          body.max_tokens
-        )
+    const messages = opts.messages
+    body.messages = opts.messages
 
-    body.messages = messages
-    yield { prompt: messages }
+    /**
+     * @todo provide an option for this
+     * there are some provider/model combinations that need to be 'patched' before dispatching
+     */
+    patchPayload(opts, body, messages)
+
+    yield { prompt: stripImageContent(messages) }
   } else {
     body.prompt = prompt
     yield { prompt }
   }
 
-  if (gen.antiBond) body.logit_bias = { 3938: -50, 11049: -50, 64186: -50, 3717: -25 }
-
-  const useThirdPartyPassword =
-    base.changed && isThirdParty && (gen.thirdPartyKey || user.thirdPartyPassword)
-
-  const apiKey = useThirdPartyPassword
-    ? gen.thirdPartyKey || user.thirdPartyPassword
-    : !isThirdParty
-    ? user.oaiKey
-    : null
-  const bearer = !!guest ? `Bearer ${apiKey}` : apiKey ? `Bearer ${decryptText(apiKey)}` : null
+  const bearer = !!oaiKey ? `Bearer ${oaiKey}` : null
 
   const headers: any = {
     'Content-Type': 'application/json',
+    'HTTP-Referer': 'https://agnai.chat',
+    'X-Title': 'Agnai.Chat',
+    'anthropic-version': '2023-06-01',
   }
 
-  if (bearer) {
+  if (oaiKey) {
     headers.Authorization = bearer
+    headers['X-RapidAPI-Key'] = oaiKey
+    headers['x-api-key'] = oaiKey
   }
 
-  log.debug(body, 'OpenAI payload')
+  if (body.messages) {
+    log.debug({ ...body, messages: undefined, prompt: undefined }, 'OpenAI payload')
+  } else {
+    log.debug(body, 'OpenAI payload')
+  }
 
-  const url = gen.thirdPartyUrlNoSuffix
-    ? base.url
-    : useChat
-    ? `${base.url}/chat/completions`
-    : `${base.url}/completions`
+  const url =
+    (!gen.providerId && !!gen.thirdPartyUrlNoSuffix) ||
+    base.url.includes('/completion') ||
+    opts.conn.provider?.disableAutoUrl
+      ? base.url
+      : useChat
+      ? joinUrl(base.url, 'chat/completions')
+      : joinUrl(base.url, 'completions')
+
+  if (opts.conn.provider?.provider === 'known-mistral' && body.messages) {
+    const merged = ensureMessagesAlternate(body.messages, { userFirst: true, userLast: true })
+    body.messages = merged
+  }
+
+  if (body.messages) {
+    body.messages = adjustMessageFormatting(opts.conn, body.messages)
+  }
+
+  if (!body.stop?.length) {
+    delete body.stop
+  }
 
   const iter = body.stream
-    ? streamCompletion(opts.user._id, url, headers, body, 'OpenAI', opts.log)
-    : requestFullCompletion(opts.user._id, url, headers, body, 'OpenAI', opts.log)
-  let accumulated = ''
+    ? streamGenerator({
+        userId: opts.user._id,
+        url,
+        headers,
+        body,
+        service: 'OpenAI',
+        log: opts.log,
+        signal: opts.signal,
+      })
+    : requestFullCompletion({
+        userId: opts.user._id,
+        url,
+        headers,
+        body,
+        service: 'OpenAI',
+        log: opts.log,
+        signal: opts.signal,
+      })
+
+  const accum = {
+    tokens: '',
+    thoughts: '',
+  }
+
+  // let accumulated = ''
   let response: Completion<Inference> | undefined
 
   while (true) {
@@ -110,52 +240,62 @@ export const handleOAI: ModelAdapter = async function* (opts) {
       break
     }
 
-    if (generated.value.error) {
+    if ('thoughts' in generated.value) {
+      accum.thoughts += generated.value.thoughts
+      yield { thoughts: generated.value.thoughts! }
+    }
+
+    if ('error' in generated.value) {
+      if (typeof generated.value.error === 'object') {
+        const msg = JSON.stringify(generated.value.error)
+        yield { error: msg }
+        return
+      }
       yield { error: generated.value.error }
       return
     }
 
     // Only the streaming generator yields individual tokens.
     if ('token' in generated.value) {
-      accumulated += generated.value.token
-      yield { partial: sanitiseAndTrim(accumulated, prompt, char, opts.characters, members) }
+      accum.tokens += generated.value.token
+      yield { partial: accum.tokens }
+    }
+
+    if ('meta' in generated.value) {
+      yield { meta: generated.value.meta }
+    }
+
+    if ('tokens' in generated.value && typeof generated.value.tokens === 'string') {
+      accum.tokens = generated.value.tokens
     }
   }
 
   try {
-    let text = getCompletionContent(response, log)
+    const text = accum.tokens ? accum.tokens : getCompletionContent(response, accum.tokens, log)
+
     if (text instanceof Error) {
-      yield { error: `OpenAI returned an error: ${text.message}` }
+      yield { error: `[Chat] Request returned an error: ${text.message}` }
       return
     }
 
-    if (!text?.length) {
-      log.error({ body: response }, 'OpenAI request failed: Empty response')
-      yield { error: `OpenAI request failed: Received empty response. Try again.` }
+    if (!text?.length && !accum.thoughts.length) {
+      log.error({ body: response }, '[Chat] Request failed: Empty response')
+      yield { error: `[Chat] Request failed: Received empty response. Try again.` }
       return
     }
 
-    gen.swipesPerGeneration! > 1
-      ? yield sanitiseAndTrim(accumulated, prompt, char, opts.characters, members)
-      : yield sanitiseAndTrim(text, prompt, opts.replyAs, opts.characters, members)
+    if (gen.swipesPerGeneration! > 1) {
+      yield accum.tokens
+    } else if (text?.length) {
+      yield text
+    } else if (accum.thoughts) {
+      // ??? This was a function call with no side-effects?
+    }
   } catch (ex: any) {
     log.error({ err: ex }, 'OpenAI failed to parse')
     yield { error: `OpenAI request failed: ${ex.message}` }
     return
   }
-}
-
-function getBaseUrl(user: AppSchema.User, noSuffix: boolean, isThirdParty?: boolean) {
-  if (isThirdParty && user.koboldUrl) {
-    if (noSuffix) return { url: user.koboldUrl, changed: true }
-
-    // If the user provides a versioned API URL for their third-party API, use that. Otherwise
-    // fall back to the standard /v1 URL.
-    const version = user.koboldUrl.match(/\/v\d+$/) ? '' : '/v1'
-    return { url: user.koboldUrl + version, changed: true }
-  }
-
-  return { url: `${baseUrl}/v1`, changed: false }
 }
 
 export type OAIUsage = {
@@ -164,9 +304,13 @@ export type OAIUsage = {
   total_usage: number
 }
 
-function getCompletionContent(completion: Completion<Inference> | undefined, log: AppLog) {
+export function getCompletionContent(
+  completion: Completion<Inference> | undefined,
+  accumulated: string,
+  log: AppLog
+) {
   if (!completion) {
-    return ''
+    return accumulated
   }
 
   if (completion.error?.message) {
@@ -174,9 +318,92 @@ function getCompletionContent(completion: Completion<Inference> | undefined, log
     return new Error(completion.error.message)
   }
 
-  if ('text' in completion.choices[0]) {
-    return completion.choices[0].text
+  if (typeof completion === 'string') {
+    return completion
+  }
+
+  const choice = completion?.choices?.[0]
+  if (choice && 'text' in choice) {
+    return choice.text
   } else {
-    return completion.choices[0].message.content
+    return choice?.message?.content || ''
+  }
+}
+
+function patchPayload(opts: AdapterProps, body: any, messages: CompletionItem<string>[]) {
+  applyReasoningPayload(opts, body)
+
+  const { conn } = opts
+  if (!conn.provider) return
+
+  const model: string = (body.model || '').toLowerCase()
+  const lastMsg = messages[messages.length - 1]
+
+  switch (conn.provider.provider) {
+    case 'known-deepseek': {
+      // `.stop` has a limit of 16 for Official DeepSeek
+      if (Array.isArray(body.stop) && body.stop.length > 16) {
+        body.stop = body.stop.slice(0, 16)
+      }
+
+      if (!lastMsg) return
+      lastMsg.role = 'user'
+
+      return
+    }
+
+    case 'known-openrouter': {
+      if (!modelNeedsUserRoleLast(opts, body.model)) return
+      if (!lastMsg) return
+      lastMsg.role = 'user'
+      return
+    }
+
+    case 'known-xai': {
+      body.stop = undefined
+      return
+    }
+
+    case 'known-spicyapi': {
+      // SpicyAPI takes the OpenAI `reasoning_effort` field, not an OpenRouter-style `reasoning` object
+      if (opts.gen.reasoning?.enabled && opts.gen.reasoning.effort !== 'custom') {
+        body.reasoning_effort = opts.gen.reasoning.effort || 'low'
+      }
+      return
+    }
+  }
+
+  if (modelNeedsUserRoleLast(opts, model)) {
+    lastMsg.role = 'user'
+  }
+}
+
+function applyReasoningPayload(opts: AdapterProps, body: any) {
+  const provider = opts.conn.provider?.provider
+
+  switch (provider) {
+    case 'known-zai':
+    case 'known-deepseek': {
+      body.thinking = { type: opts.gen.reasoning?.enabled ? 'enabled' : 'disabled' }
+      return
+    }
+
+    case 'known-mistral':
+    case 'known-nvidia': {
+      delete body.reasoning
+      return
+    }
+  }
+
+  if (!opts.gen.reasoning?.enabled) return
+
+  body.reasoning = {
+    exclude: !!opts.gen.reasoning?.exclude,
+  }
+
+  if (opts.gen.reasoning.effort === 'custom') {
+    body.reasoning.max_tokens = opts.gen.reasoning.maxTokens
+  } else {
+    body.reasoning.effort = opts.gen.reasoning.effort || 'low'
   }
 }

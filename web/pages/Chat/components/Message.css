@@ -13,6 +13,14 @@ em {
   color: var(--text-quote-color);
 }
 
+qem {
+  /* quote emphasis; "I like *that*" */
+  color: var(--text-800);
+  color: var(--text-quote-emphasis-color);
+  font-style: italic;
+  font-weight: var(--text-quote-emphasis-weight);
+}
+
 .rendered-markdown img {
   display: inline-block; /* markdown images are expected to be inline-block */
 }
@@ -20,7 +28,30 @@ em {
 .rendered-markdown q::before,
 .rendered-markdown q::after {
   content: '';
-  border: none; /* necessary for th escreenshot feature or we see weird white borders */
+  border: none; /* necessary for the screenshot feature or we see weird white borders */
+}
+
+.rendered-markdown .showdown-spoiler {
+  background-color: #000 !important;
+  color: #000 !important;
+  padding: 0 3px;
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid transparent;
+}
+
+.showdown-spoiler-opacity {
+  opacity: 0;
+}
+
+.showdown-spoiler-opacity.revealed {
+  opacity: 100;
+}
+
+.rendered-markdown .showdown-spoiler.revealed {
+  background-color: transparent;
+  color: inherit !important;
+  border: 1px dotted #888;
 }
 
 .rendered-markdown p:not(:last-child) {

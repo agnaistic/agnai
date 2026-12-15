@@ -1,9 +1,10 @@
-import { Bot, VenetianMask } from 'lucide-solid'
+import Bot from 'lucide-solid/icons/bot'
+import VenetianMask from 'lucide-solid/icons/venetian-mask'
 import { Component, createEffect, createSignal, JSX, Match, Show, Switch } from 'solid-js'
-import { settingStore } from '../store'
+import { imageStore } from '../store'
 import { getAssetUrl } from './util'
 import './avatar.css'
-import { LucideProps } from 'lucide-solid/dist/types/types'
+import type { LucideProps } from 'lucide-solid'
 import { AppSchema, UI } from '/common/types'
 import AvatarContainer from './Avatar/Container'
 import { FullSprite } from '/common/types/sprite'
@@ -124,7 +125,7 @@ const AvatarIcon: Component<Props> = (props) => {
     if (!props.openable) return
     const img = avatar()
     if (!img) return
-    settingStore.showImage(img)
+    imageStore.showImage({ src: { type: 'url', id: img } })
   }
 
   return (

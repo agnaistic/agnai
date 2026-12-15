@@ -1,4 +1,6 @@
-import { Plus, Trash, WandSparkles } from 'lucide-solid'
+import Plus from 'lucide-solid/icons/plus'
+import Sparkles from 'lucide-solid/icons/sparkles'
+import Trash from 'lucide-solid/icons/trash'
 import {
   Component,
   createEffect,
@@ -15,7 +17,6 @@ import TextInput from './TextInput'
 import { getEncoder } from '/common/tokenize'
 import { formatCharacter } from '/common/characters'
 import { AppSchema } from '/common/types'
-import { CharEditor } from '../pages/Character/editor'
 import { SetStoreFunction } from 'solid-js/store'
 import { createDebounce } from './util'
 
@@ -39,7 +40,7 @@ const PersonaAttributes: Component<{
   tokenCount?: boolean | ((count: number) => void)
   form?: any
   disabled?: boolean
-  editor?: CharEditor
+  generate?: (prop: string, trait?: string) => void
 }> = (props) => {
   const [tokens, setTokens] = createSignal(0)
 
@@ -67,7 +68,12 @@ const PersonaAttributes: Component<{
         if (prev !== 'text' && kind === 'text') {
           let squished: string[] = []
           for (const { key, values } of props.state) {
-            squished.push(`${key}:\n${values}`)
+            if (key === 'text') {
+              squished.push(values)
+            } else {
+              if (!values.trim()) continue
+              squished.push(`${key}:\n${values}`)
+            }
           }
 
           props.setter([{ key: 'text', values: squished.join('\n\n') }].concat(props.state))
@@ -77,6 +83,11 @@ const PersonaAttributes: Component<{
         if (kind !== 'text' && prev === 'text') {
           const text = props.state.find((s) => s.key === 'text')
           if (!text) return
+
+          if (props.state.length === 1) {
+            props.setter([{ key: 'personality', values: props.state[0].values }])
+            return
+          }
 
           let matching = true
           for (const { values } of props.state) {
@@ -187,7 +198,7 @@ const PersonaAttributes: Component<{
                 remove={remove}
                 disabled={props.disabled}
                 update={update}
-                editor={props.editor}
+                generate={props?.generate}
                 // onKey={onKey}
               />
             )}
@@ -204,7 +215,8 @@ const Attribute: Component<{
   remove: (i: number) => void
   update: (attr: Attr, index: number, prop: 'key' | 'values', value: string) => void
   disabled?: boolean
-  editor?: CharEditor
+  generate?: (prop: string, trait?: string) => void
+  // editor?: CharEditor
   // onKey: (key: string, i: number) => void
 }> = (props) => {
   return (
@@ -217,12 +229,13 @@ const Attribute: Component<{
           disabled={props.disabled}
           onChange={(ev) => props.update(props.attr, props.index, 'key', ev.currentTarget.value)}
         />
-        <Show when={props.editor}>
+        <Show when={props.generate}>
           <Button
             schema="secondary"
-            onClick={() => props.editor?.generateField('persona', props.attr.key)}
+            onClick={() => props.generate?.('persona', props.attr.key)}
+            disabled={props.disabled}
           >
-            <WandSparkles size={20} />
+            <Sparkles size={20} />
           </Button>
         </Show>
         <Button schema="red" onClick={() => props.remove(props.index)}>
@@ -233,7 +246,6 @@ const Attribute: Component<{
       <TextInput
         placeholder="Comma separate attributes. E.g: tall, brunette, athletic"
         value={props.attr.values}
-        // onKeyUp={(ev) => props.onKey(ev.key, props.index)}
         onChange={(ev) => props.update(props.attr, props.index, 'values', ev.currentTarget.value)}
         isMultiline
         disabled={props.disabled}

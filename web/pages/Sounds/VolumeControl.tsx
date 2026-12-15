@@ -1,6 +1,7 @@
 import { Component, Show, JSX, createMemo } from 'solid-js'
 import { markdown } from '../../shared/markdown'
-import { Volume2, VolumeX } from 'lucide-solid'
+import Volume2 from 'lucide-solid/icons/volume-2'
+import VolumeX from 'lucide-solid/icons/volume-x'
 import { AudioTrackId, audioStore } from '../../store'
 
 const VolumeControl: Component<{
@@ -13,7 +14,7 @@ const VolumeControl: Component<{
 }> = (props) => {
   let input: HTMLInputElement | undefined
 
-  const audio = audioStore()
+  const audio = audioStore((s) => ({ tracks: s.tracks }))
 
   const isMaster = createMemo(() => props.trackId === 'master')
   const masterMuted = createMemo(() => audio.tracks.master.muted)

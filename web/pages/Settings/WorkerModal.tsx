@@ -1,4 +1,5 @@
-import { Save, X } from 'lucide-solid'
+import Save from 'lucide-solid/icons/save'
+import X from 'lucide-solid/icons/x'
 import { Component, createSignal } from 'solid-js'
 import { HordeWorker } from '../../../common/adapters'
 import Button from '../../shared/Button'
@@ -16,7 +17,7 @@ const WorkerModal: Component<{
     workers: s.workers.slice().sort(sortWorkers).map(toWorkerItem),
   }))
 
-  const state = userStore()
+  const state = userStore((s) => ({ user: s.user }))
 
   const [selected, setSelected] = createSignal<Option[]>()
 
@@ -34,7 +35,7 @@ const WorkerModal: Component<{
     <Modal
       show={props.show}
       close={props.close}
-      title="Specify AI Horde Workers"
+      title="Select Horde Workers"
       footer={
         <>
           <Button schema="secondary" onClick={props.close}>
@@ -70,8 +71,8 @@ const WorkerModal: Component<{
 
 export default WorkerModal
 
-function sortWorkers({ models: l }: HordeWorker, { models: r }: HordeWorker) {
-  return l[0] > r[0] ? 1 : l[0] === r[0] ? 0 : -1
+function sortWorkers(left: HordeWorker, right: HordeWorker) {
+  return left.models[0] > right.models[0] ? 1 : left.models[0] === right.models[0] ? 0 : -1
 }
 
 function toWorkerItem(wkr: HordeWorker): Option {

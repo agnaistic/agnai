@@ -1,23 +1,66 @@
-import { clamp, neat } from '/common/util'
-import { toJsonSchema } from '/common/prompt'
+import { clamp, neat, parseStops, tryParse } from '/common/util'
+import { JsonField, toJsonSchema } from '/common/prompt'
 import { defaultPresets } from '/common/default-preset'
-import { PayloadOpts } from './types'
+import { ModelFormat } from '../presets/templates'
+import { AppSchema } from '../types'
+import type { SubscriptionPreset } from '/srv/adapter/agnaistic'
+import { getPresetConnection } from '../providers'
+import { getJsonSchemaPayload } from '../guidance/json-schema'
+import { GenerateRequestV2 } from '/srv/adapter/type'
 
-const chat_template = neat`
-{%- if messages[0]['role'] == 'system' -%}
-    {%- set system_message = messages[0]['content'] -%}
-    {%- set messages = messages[1:] -%}
-{%- else -%}
-    {% set system_message = '' -%}
-{%- endif -%}
+type MinOpts = {
+  user: AppSchema.User
 
-{{ bos_token + system_message }}
-{%- for message in messages -%}
-    {{ message['content'] + '\n' }}
-{%- endfor -%}`
+  gen?: Partial<AppSchema.GenSettings>
+  settings?: Partial<AppSchema.GenSettings>
+  subscription?: SubscriptionPreset
+  prompt?: string
+  messages?: any[]
+  requestId?: string
+  jsonSchema?: GenerateRequestV2['jsonSchema']
+  characters?: Record<string, AppSchema.Character>
+  members?: AppSchema.Profile[]
+  impersonate?: AppSchema.Character
+  replyAs?: AppSchema.Character
+  sender?: AppSchema.Profile
+  char?: AppSchema.Character
+}
 
-export function getLocalPayload(opts: PayloadOpts, stops: string[] = []) {
+export function getLocalPayload(opts: MinOpts, stops: string[] = []) {
   const gen = opts.settings!
+  const body = getBasePayload(opts, stops)
+
+  // Always add baseline OpenAI format properties
+  body.model ??= body.model || gen.thirdPartyModel || ''
+  body.temperature ??= gen.temp
+  body.top_p ??= gen.topP
+  body.stop ??= getStoppingStrings(opts, opts.settings)
+  body.stream = true
+  body.think = false
+
+  if (gen.reasoning?.enabled) {
+    body.reasoning = {
+      exclude: !!gen.reasoning.exclude,
+      summary: gen.reasoning.exclude ? 'None' : 'auto',
+    }
+
+    if (gen.reasoning.effort === 'custom') {
+      body.reasoning.max_tokens = gen.reasoning.maxTokens
+    } else {
+      body.reasoning.effort = gen.reasoning.effort || 'low'
+    }
+  }
+
+  // if (opts.kind === 'continue') {
+  //   gen.tokenHealing = true
+  // }
+
+  return body
+}
+
+export function getThirdPartyPayload(opts: MinOpts, stops: string[] = []) {
+  const gen = opts.gen || opts.settings || {}
+
   const body = getBasePayload(opts, stops)
 
   if (body.dynamic_temperature) {
@@ -26,30 +69,172 @@ export function getLocalPayload(opts: PayloadOpts, stops: string[] = []) {
     body.dynatemp_exponent = gen.dynatemp_exponent
   }
 
-  if (opts.kind === 'continue') {
-    gen.tokenHealing = true
+  if (gen.reasoning?.enabled) {
+    body.reasoning = {
+      exclude: gen.reasoning.exclude ?? false,
+    }
+
+    if (gen.reasoning.effort === 'custom') {
+      body.reasoning.max_tokens = gen.reasoning.maxTokens ?? 0
+    } else {
+      body.reasoning.effort = gen.reasoning.effort ?? 'low'
+    }
+
+    if (body.reasoning_effort && body.reasoning?.effort) {
+      body.reasoning_effort = body.reasoning?.effort
+    }
+  }
+
+  // if (opts.kind === 'continue') {
+  //   gen.tokenHealing = true
+  // }
+
+  if (!body.stop?.length) {
+    delete body.stop
   }
 
   return body
 }
 
-function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
-  const gen = opts.settings!
+function getBasePayload(opts: MinOpts, stops: string[] = []) {
+  const gen = opts.gen || opts.settings!
   const prompt = opts.prompt
+  const messages = opts.messages
 
-  const format = gen.thirdPartyFormat
+  const conn = getPresetConnection(gen, opts.user.providers)
+  const format = opts.subscription?.preset?.thirdPartyFormat || conn.format
 
-  const json_schema = opts.jsonSchema ? toJsonSchema(opts.jsonSchema) : undefined
+  const json_schema = opts.jsonSchema ? toJsonSchema(opts.jsonSchema.fields) : undefined
+  const providerModel = gen.providerModels?.[gen.providerId || ''] || gen.thirdPartyModel
+
+  const characterNames = Object.values(opts.characters || {})
+    .map((c) => c.name.split(' '))
+    .concat(opts.members?.map((m) => m.handle.split(' ')) || [])
+    .flat()
+
+  const sequenceBreakers = Array.from(
+    new Set(
+      [opts.replyAs?.name?.split(' '), opts.replyAs?.name?.split(' '), ...characterNames]
+        .flat()
+        .filter((t) => !!t?.trim())
+    ).values()
+  )
+    .concat(gen.drySequenceBreakers || [])
+    .flat()
+    .filter((t) => !!t)
 
   if (!gen.temp) {
     gen.temp = 0.75
   }
 
+  const reasoning = getReasoningParams(gen)
+
+  if (
+    !format ||
+    format === 'openai' ||
+    format === 'openai-chat' ||
+    format === 'openai-chatv2' ||
+    format === 'lm-studio' ||
+    format === 'kobold'
+  ) {
+    const model =
+      providerModel || gen.thirdPartyModel || gen.oaiModel || defaultPresets.openai.oaiModel
+
+    const body: any = {
+      model,
+      prompt: messages ? undefined : prompt,
+      messages,
+      stream: !!gen.streamResponse,
+      temperature: gen.temp ?? defaultPresets.openai.temp,
+      max_tokens: gen.maxTokens,
+      top_p: gen.topP ?? 1,
+      stop: getStoppingStrings(opts, opts.settings, stops),
+    }
+
+    const effort = getReasoningEffort(gen)
+    if (effort) {
+      body.reasoning_effort = effort
+    }
+
+    if (gen.presencePenalty) {
+      body.presence_penalty = gen.presencePenalty
+    }
+
+    if (gen.frequencyPenalty) {
+      body.frequency_penalty = gen.frequencyPenalty
+    }
+
+    return body
+  }
+
+  if (format === 'arli') {
+    const body: any = {
+      model: gen.providerId ? providerModel : gen.arliModel || gen.thirdPartyModel,
+      prompt: messages ? undefined : prompt,
+      messages,
+      stop: getStoppingStrings(opts, opts.settings, stops),
+      presence_penalty: gen.presencePenalty,
+      frequency_penalty: gen.frequencyPenalty,
+      length_penalty: gen.repetitionPenalty,
+      tfs: gen.tailFreeSampling,
+      temperature: gen.temp,
+      top_p: gen.topP,
+      top_k: gen.topK,
+      min_p: gen.minP,
+      typical_p: gen.typicalP,
+      ignore_eos: false,
+      max_tokens: gen.maxTokens,
+      smoothing_factor: gen.smoothingFactor,
+      smoothing_curve: gen.smoothingCurve,
+
+      stream: gen.streamResponse,
+    }
+
+    if (gen.dryMultiplier) {
+      body.dry_multiplier = gen.dryMultiplier
+      body.dry_base = gen.dryBase
+      body.dry_allowed_length = gen.dryAllowedLength
+      body.dry_range = gen.dryRange
+      body.dry_sequence_breakers = sequenceBreakers
+    }
+
+    if (gen.dynatemp_range) {
+      body.dynamic_temperature = true
+      body.dynatemp_min = (gen.temp ?? 1) - (gen.dynatemp_range ?? 0)
+      body.dynatemp_max = (gen.temp ?? 1) + (gen.dynatemp_range ?? 0)
+      body.dynatemp_exponent = gen.dynatemp_exponent
+    }
+
+    if (gen.xtcThreshold) {
+      body.xtc_threshold = gen.xtcThreshold
+      body.xtc_probability = gen.xtcProbability
+    }
+
+    if (body.top_k <= 0) {
+      body.top_k = -1
+    }
+
+    if (opts.jsonSchema && opts.char) {
+      // const char = opts.char! // TypeScript being stupid
+      const schema = getJsonSchemaPayload(
+        opts.jsonSchema.fields,
+        'guided_json',
+        opts.jsonSchema.entities
+      )
+      body.guided_json = schema
+      // body.guided_decoding_backend = 'outlines'
+    }
+
+    return body
+  }
+
   if (format === 'vllm') {
     const body: any = {
       n: 1,
-      model: gen.thirdPartyModel,
-      stream: opts.kind === 'summary' ? false : gen.streamResponse ?? true,
+      prompt: messages ? undefined : prompt,
+      messages,
+      model: providerModel,
+      stream: !!gen.streamResponse,
       temperature: gen.temp ?? 0.5,
       max_tokens: gen.maxTokens ?? 200,
 
@@ -57,7 +242,7 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
       min_p: gen.minP,
       top_k: gen.topK! < 1 ? -1 : gen.topK,
 
-      stop: getStoppingStrings(opts, stops),
+      stop: getStoppingStrings(opts, opts.settings, stops),
       ignore_eos: gen.banEosToken,
 
       repetition_penalty: gen.repetitionPenalty,
@@ -78,17 +263,11 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
       body.top_p = -1
     }
 
-    if (opts.imageData) {
-      body.chat_template = chat_template
-      body.messages = [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: opts.imageData } },
-          ],
-        },
-      ]
+    if (gen.jinjaEnabled) {
+      body.chat_template = toImageJinjaTemplate({
+        jinja: gen.jinjaTemplate,
+        format: gen.modelFormat,
+      })
     } else {
       body.prompt = prompt
     }
@@ -98,45 +277,39 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
 
   if (format === 'ollama') {
     const payload: any = {
-      prompt,
-      model: gen.thirdPartyModel,
+      prompt: messages ? undefined : prompt,
+      messages,
+      model: providerModel,
       stream: !!gen.streamResponse,
-      system: '',
-      format: opts.jsonSchema ? 'json' : undefined,
+      seed: Math.trunc(Math.random() * 1_000_000_000),
+      max_tokens: gen.maxTokens,
+      stop: getStoppingStrings(opts, opts.settings, stops),
+      temperature: gen.temp,
+      n: 1,
+      top_p: gen.topP,
+      presence_penalty: gen.presencePenalty,
+      frequency_penalty: gen.frequencyPenalty,
 
-      options: {
-        seed: Math.trunc(Math.random() * 1_000_000_000),
-        num_predict: gen.maxTokens,
-        top_k: gen.topK,
-        top_p: gen.topP,
-        tfs_z: gen.tailFreeSampling,
-        min_p: gen.minP,
-        typical_p: gen.typicalP,
-        repeat_last_n: gen.repetitionPenaltyRange,
-        temperature: gen.temp,
-        repeat_penalty: gen.repetitionPenalty,
-        presence_penalty: gen.presencePenalty,
-        frequency_penalty: gen.frequencyPenalty,
-        mirostat: gen.mirostatToggle && gen.mirostatTau ? 2 : 0,
-        mirostat_tau: gen.mirostatTau,
-        mirostat_eta: gen.mirostatLR,
-        stop: getStoppingStrings(opts, stops),
+      top_k: gen.topK,
+      tfs_z: gen.tailFreeSampling,
+      min_p: gen.minP,
+      typical_p: gen.typicalP,
+      repeat_last_n: gen.repetitionPenaltyRange,
+      repeat_penalty: gen.repetitionPenalty,
+      mirostat: gen.mirostatToggle && gen.mirostatTau ? 2 : 0,
+      mirostat_tau: gen.mirostatTau,
+      mirostat_eta: gen.mirostatLR,
 
-        // ignore_eos: false,
-        dynatemp_range: gen.dynatemp_range,
-        dynatemp_exponent: gen.dynatemp_exponent,
-      },
+      // ignore_eos: false,
+      dynatemp_range: gen.dynatemp_range,
+      dynatemp_exponent: gen.dynatemp_exponent,
+      // options: {
+      // },
     }
 
     if (opts.jsonSchema) {
-      const schema = JSON.stringify(opts.jsonSchema, null, 2)
-      payload.prompt += `\nRespond using the following JSON Schema:\n${schema}`
-    }
-
-    if (opts.imageData) {
-      const comma = opts.imageData.indexOf(',')
-      const base64 = opts.imageData.slice(comma + 1)
-      payload.images = [base64]
+      const structure = toCompatStructured(opts, opts.jsonSchema)
+      payload.response_format = structure.format
     }
 
     return payload
@@ -144,8 +317,8 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
 
   if (format === 'mistral') {
     const body = {
-      messages: [{ role: 'user', content: prompt }],
-      model: gen.mistralModel!,
+      messages: messages || [{ role: 'user', content: prompt }],
+      model: providerModel,
       temperature: clamp(gen.temp!, 0.01, 1),
       top_p: clamp(gen.topP!, 0, 1),
       max_tokens: gen.maxTokens!,
@@ -157,7 +330,8 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
 
   if (format === 'tabby') {
     const body: any = {
-      prompt,
+      prompt: messages ? undefined : prompt,
+      messages,
       top_k: gen.topK,
       top_a: gen.topA,
       min_p: gen.minP,
@@ -173,7 +347,7 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
       ban_eos_token: gen.banEosToken,
       cfg_scale: gen.cfgScale,
       negative_prompt: gen.cfgOppose,
-      stop: getStoppingStrings(opts, stops),
+      stop: getStoppingStrings(opts, opts.settings, stops),
       max_tokens: gen.maxTokens,
       frequency_penalty: gen.frequencyPenalty,
       presence_penalty: gen.presencePenalty,
@@ -193,15 +367,17 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
   }
 
   if (format === 'llamacpp') {
-    const body = {
-      prompt,
+    const body: any = {
+      model: providerModel,
+      prompt: messages ? undefined : prompt,
+      messages,
       temperature: gen.temp,
       min_p: gen.minP,
       top_k: gen.topK,
       top_p: gen.topP,
       n_predict: gen.maxTokens,
-      stop: getStoppingStrings(opts, stops),
-      stream: true,
+      stop: getStoppingStrings(opts, opts.settings, stops),
+      stream: !!gen.streamResponse,
       frequency_penalty: gen.frequencyPenalty,
       presence_penalty: gen.presencePenalty,
       mirostat: gen.mirostatTau ? 2 : 0,
@@ -213,21 +389,42 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
       repeat_penalty: gen.repetitionPenalty,
       repeat_last_n: gen.repetitionPenaltyRange,
       tfs_z: gen.tailFreeSampling,
-      json_schema,
+      reasoning_effort: reasoning.effort,
+      thinking_budget_tokens: reasoning.budget,
+      chat_template_kwargs: { enable_thinking: reasoning.effort !== 'none' },
+    }
+
+    if (opts.jsonSchema) {
+      const schema = getJsonSchemaPayload(
+        opts.jsonSchema.fields,
+        'llamacpp',
+        opts.jsonSchema.entities
+      )
+
+      body.response_format = {
+        type: 'json_object',
+        schema: {
+          type: 'object',
+          properties: schema.schema.properties,
+          required: schema.schema.required,
+        },
+      }
     }
     return body
   }
 
   if (format === 'ooba') {
     const body: any = {
-      prompt,
+      model: providerModel,
+      prompt: messages ? undefined : prompt,
+      messages,
       temperature: gen.temp,
       min_p: gen.minP,
       top_k: gen.topK,
       top_p: gen.topP,
       top_a: gen.topA,
-      stop: getStoppingStrings(opts, stops),
-      stream: true,
+      stop: getStoppingStrings(opts, opts.settings, stops),
+      stream: !!gen.streamResponse,
       frequency_penalty: gen.frequencyPenalty,
       presence_penalty: gen.presencePenalty,
       repetition_penalty: gen.repetitionPenalty,
@@ -258,8 +455,8 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
 
   if (format === 'aphrodite') {
     const body: any = {
-      model: gen.thirdPartyModel || '',
-      stream: opts.kind === 'summary' ? false : gen.streamResponse ?? true,
+      model: providerModel,
+      stream: !!gen.streamResponse,
       temperature: gen.temp ?? 0.5,
       max_tokens: gen.maxTokens ?? 200,
       best_of: gen.swipesPerGeneration,
@@ -270,7 +467,7 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
       min_p: gen.minP,
       top_k: gen.topK! < 1 ? -1 : gen.topK,
       top_a: gen.topA,
-      stop: getStoppingStrings(opts, stops),
+      stop: getStoppingStrings(opts, opts.settings, stops),
       smoothing_factor: gen.smoothingFactor,
       smoothing_curve: gen.smoothingCurve,
 
@@ -302,14 +499,15 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
   if (format === 'exllamav2') {
     const body = {
       request_id: opts.requestId,
+      model: providerModel,
       action: 'infer',
       text: prompt,
-      stream: true,
+      stream: !!gen.streamResponse,
       temperature: gen.temp,
       top_k: gen.topK,
       top_p: gen.topP,
       max_new_tokens: gen.maxTokens,
-      stop_conditions: getStoppingStrings(opts, stops),
+      stop_conditions: getStoppingStrings(opts, opts.settings, stops),
       typical: gen.typicalP,
       rep_pen: gen.repetitionPenalty,
       freq_pen: gen.frequencyPenalty,
@@ -322,9 +520,11 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
 
   if (format === 'koboldcpp') {
     const body = {
+      model: providerModel,
       n: 1,
       max_context_length: gen.maxContextLength,
-      prompt,
+      prompt: messages ? undefined : prompt,
+      messages,
       max_length: gen.maxTokens,
       rep_pen: gen.repetitionPenalty,
       temperature: gen.temp,
@@ -334,7 +534,7 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
       top_k: gen.topK,
       top_a: gen.topA,
       typical: gen.typicalP,
-      stop_sequence: getStoppingStrings(opts, stops),
+      stop_sequence: getStoppingStrings(opts, opts.settings, stops),
       dynatemp_range: gen.dynatemp_range,
       dynatemp_exponent: gen.dynatemp_exponent,
       smoothing_factor: gen.smoothingFactor,
@@ -344,64 +544,277 @@ function getBasePayload(opts: PayloadOpts, stops: string[] = []) {
     return body
   }
 
-  if (format === 'openai' || format === 'openai-chat') {
-    const oaiModel = gen.thirdPartyModel || gen.oaiModel || defaultPresets.openai.oaiModel
-    const maxResponseLength = gen.maxTokens ?? defaultPresets.openai.maxTokens
-
-    const body: any = {
-      model: oaiModel,
-      stream:
-        (gen.streamResponse && opts.kind !== 'summary') ?? defaultPresets.openai.streamResponse,
-      temperature: gen.temp ?? defaultPresets.openai.temp,
-      max_tokens: maxResponseLength,
-      top_p: gen.topP ?? 1,
-      stop: getStoppingStrings(opts),
+  if (format === 'featherless') {
+    const payload: any = {
+      model: providerModel,
+      prompt: messages ? undefined : prompt,
+      messages,
+      stop: getStoppingStrings(opts, opts.settings, stops),
+      presence_penalty: gen.presencePenalty,
+      frequency_penalty: gen.frequencyPenalty,
+      repetition_penalty: gen.repetitionPenalty,
+      temperature: gen.temp,
+      top_p: gen.topP,
+      top_k: gen.topK,
+      min_p: gen.minP,
+      max_tokens: gen.maxTokens,
+      include_stop_str_in_output: false,
+      stream: gen.streamResponse,
+      chat_template_kwargs: {
+        enable_thinking: reasoning.effort !== 'none',
+        thinking_budget: reasoning.budget,
+      },
     }
 
-    body.presence_penalty = gen.presencePenalty ?? defaultPresets.openai.presencePenalty
-    body.frequency_penalty = gen.frequencyPenalty ?? defaultPresets.openai.frequencyPenalty
-
-    return body
+    return payload
   }
 }
 
-function getStoppingStrings(opts: PayloadOpts, extras: string[] = []) {
+function getReasoningParams(gen: Partial<AppSchema.GenSettings>) {
+  let effort = gen.reasoning?.effort || 'none'
+  let budget = 0
+
+  if (!gen.reasoning?.enabled) {
+    effort = 'none'
+  }
+
+  let percent = 0
+  switch (effort) {
+    // case 'x-high': {
+    //   percent = 0.9
+
+    //   break
+    // }
+
+    case 'custom':
+    case 'high': {
+      percent = 0.8
+      break
+    }
+
+    case 'medium': {
+      percent = 0.5
+      break
+    }
+
+    case 'low': {
+      percent = 0.2
+      break
+    }
+
+    case 'none':
+    default: {
+      percent = 0
+      break
+    }
+  }
+
+  const max = gen.maxTokens ?? 2048
+  if (effort === 'none') {
+    return { effort, budget }
+  }
+
+  if (effort !== 'custom') {
+    return { effort, budget: max * percent }
+  }
+
+  const custom = gen.reasoning?.maxTokens ?? 0
+
+  if (isNaN(custom) || custom <= 0) {
+    return { effort: 'none', budget: 0 }
+  }
+
+  if (custom > max) {
+    return { effort: 'high', budget: max * 0.8 }
+  }
+
+  const ratio = custom / max
+  if (ratio >= 0.8) {
+    return { effort: 'high', budget: custom }
+  }
+
+  if (ratio >= 0.5) {
+    return { effort: 'medium', budget: custom }
+  }
+
+  return { effort: 'low', budget: custom }
+}
+
+export function getStoppingStrings(
+  opts: MinOpts,
+  settings: Partial<AppSchema.GenSettings> | undefined,
+  extras: string[] = []
+) {
   const seen = new Set<string>(extras)
   const unique = new Set<string>(extras)
 
-  if (!opts.settings?.disableNameStops) {
+  if (!settings?.disableNameStops) {
     const chars = Object.values(opts.characters || {})
+
     if (opts.impersonate) {
       chars.push(opts.impersonate)
     }
 
     for (const char of chars) {
       if (seen.has(char.name)) continue
-      if (char.name === opts.replyAs.name) continue
+      if (char.name === opts.replyAs?.name) continue
       unique.add(`\n${char.name}:`)
       seen.add(char.name)
     }
 
-    for (const member of opts.members) {
+    for (const member of opts.members || []) {
       if (seen.has(member.handle)) continue
-      if (member.handle === opts.replyAs.name) continue
+      if (member.handle === opts.replyAs?.name) continue
       unique.add(`\n${member.handle}:`)
       seen.add(member.handle)
     }
   }
 
-  if (opts.settings?.stopSequences && !Array.isArray(opts.settings.stopSequences)) {
-    const values = Object.values(opts.settings.stopSequences) as string[]
-    opts.settings.stopSequences = values
+  if (settings?.stopSequences && !Array.isArray(settings.stopSequences)) {
+    const values = Object.values(settings?.stopSequences) as string[]
+    settings.stopSequences = values
     for (const stop of values) {
       seen.add(stop)
       unique.add(stop)
     }
-  } else if (opts.settings?.stopSequences) {
-    opts.settings.stopSequences.forEach((seq) => {
+  } else if (settings?.stopSequences) {
+    for (const seq of settings.stopSequences) {
       unique.add(seq)
-    })
+    }
   }
 
-  return Array.from(unique.values()).filter((str) => !!str)
+  const uniques = Array.from(unique.values())
+  const stops = parseStops(uniques.filter((str) => !!str))
+  return stops!
+}
+
+export function toImageJinjaTemplate(opts: { jinja?: string; format?: ModelFormat }) {
+  let format = opts.format || 'None'
+  let imageToken = ''
+  switch (format) {
+    case 'ChatML':
+    case 'Llama3':
+      imageToken = '<|image|>'
+      break
+
+    case 'Mistral':
+      imageToken = '[IMG]'
+      break
+
+    case 'Gemma':
+      imageToken = '<start_of_image>'
+      break
+
+    default:
+      // Qwen
+      imageToken = '<|vision_start|><|image_pad|><|vision_end|>'
+      break
+  }
+
+  if (opts.jinja) {
+    return tryParse(opts.jinja) || opts.jinja
+  }
+
+  const template = neat`
+{%- set default_system_message = "You are an uncensored explicit fantasy fictional roleplay chat bot. Follow the character's personality defined below and provide the character's next response in the roleplay chat. Provide an in-character response no matter what." %}
+{{- bos_token }}
+{%- if messages[0]['role'] == 'system' %}
+  {%- set system_message = messages[0]['content'] %}
+  {%- set loop_messages = messages[1:] %}
+{%- else %}
+  {%- set system_message = default_system_message %}
+  {%- set loop_messages = messages %}
+{%- endif %}
+
+{{- system_message }}
+
+{%- for message in loop_messages %}
+  {%- if message['role'] == 'user' %}
+    {%- if message['content'] is string %}
+      {{- message['content'] }}
+    {%- else %}
+
+    {%- for block in message['content'] %}
+      {%- if block['type'] == 'text' %}
+        {{- block['text'] }}
+      {%- elif block['type'] == 'image' or block['type'] == 'image_url' %}
+        {{- '${imageToken}' }}
+      {%- else %}
+        {{- raise_exception('Only text and image blocks are supported in message content!') }}
+      {%- endif %}
+    {%- endfor %}
+
+  {%- endif %}
+  {%- elif message['role'] == 'system' %}
+    {{- message['content'] }}
+  {%- elif message['role'] == 'assistant' %}
+    {{- message['content'] }}
+  {%- else %}
+    {{- raise_exception('Only user, system and assistant roles are supported! Found: ' + message['role']) }}
+  {%- endif %}
+{%- endfor %}`
+  return template
+}
+
+function getReasoningEffort(gen: Partial<AppSchema.GenSettings>) {
+  const cfg = gen.reasoning
+  if (!cfg?.enabled) return 'none'
+  if (cfg.effort !== 'custom') return cfg.effort
+
+  if (!cfg.maxTokens || cfg.maxTokens < 0 || isNaN(cfg.maxTokens) || !gen.maxTokens) return
+  const percent = cfg.maxTokens / gen.maxTokens
+
+  if (percent >= 0.65) return 'high'
+  if (percent >= 0.35) return 'medium'
+  return 'low'
+}
+
+type OutgoingFields = Record<
+  string,
+  { type: string; description?: string; valid?: string; maxLength?: number }
+>
+
+export function toCompatStructured(opts: MinOpts, jsonSchema: any) {
+  const base: OutgoingFields = {}
+
+  const defaultName = opts.replyAs?.name || opts.char?.name
+  if (defaultName) {
+    const responseField = `${defaultName}'s response`
+    base[responseField] = { type: 'string' }
+  }
+
+  const fields: OutgoingFields = jsonSchema.reduce((prev: OutgoingFields, field: JsonField) => {
+    let { disabled, name, type, ...rest } = field
+
+    if ('maxLength' in rest) {
+      rest.maxLength = +(rest.maxLength as string)
+    }
+
+    prev[field.name] = {
+      type: type.type,
+      ...rest,
+    }
+
+    return prev
+  }, base)
+
+  // OpenAI format
+  // https://platform.openai.com/docs/guides/structured-outputs
+  const required = Object.keys(fields)
+
+  const format = {
+    type: 'json_schema',
+    json_schema: {
+      name: 'response',
+      schema: {
+        type: 'object',
+        strict: true,
+        properties: fields,
+        required,
+        additionalProperties: false,
+      },
+    },
+  }
+
+  return { format, fields, required }
 }

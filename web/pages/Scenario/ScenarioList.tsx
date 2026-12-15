@@ -4,12 +4,13 @@ import { A, useNavigate } from '@solidjs/router'
 import PageHeader from '../../shared/PageHeader'
 import Loading from '/web/shared/Loading'
 import Button from '/web/shared/Button'
-import { Plus, Upload } from 'lucide-solid'
+import Plus from 'lucide-solid/icons/plus'
+import Upload from 'lucide-solid/icons/upload'
 import ImportScenarioModal from './components/ImportScenarioModal'
 import { Page } from '/web/Layout'
 
 const ScenarioList: Component = () => {
-  const scenarioState = scenarioStore()
+  const scenarioState = scenarioStore((s) => ({ loading: s.loading, scenarios: s.scenarios }))
   const nav = useNavigate()
 
   const [showImport, setShowImport] = createSignal(false)

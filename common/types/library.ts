@@ -1,6 +1,6 @@
 import { PersonaFormat } from '../adapters'
 import { JsonField } from '../prompt'
-import { ImageSettings } from './image-schema'
+import { ImagePresetSettings } from './image-schema'
 import { MemoryBook } from './memory'
 import { FullSprite } from './sprite'
 import { VoiceSettings } from './texttospeech-schema'
@@ -56,7 +56,13 @@ export interface Character extends BaseCharacter {
   insert?: { depth: number; prompt: string }
   creator?: string
   characterVersion?: string
-  imageSettings?: ImageSettings
+  prefill?: string
+
+  imageProviderId?: string
+  imagePresetId?: string
+
+  /** Deprecated in favor if image presets */
+  imageSettings?: ImagePresetSettings
 }
 
 export interface LibraryCharacter extends Omit<Character, 'kind' | 'tags'> {
@@ -74,4 +80,14 @@ export interface ResponseSchema {
   schema: JsonField[]
   response: string
   history: string
+  imageCaption: string
+  systemPrompt: string
+  jailbreak: string
 }
+
+type BaseLibaryItem = { _id: string; kind: 'library-item'; userId: string }
+export type LibraryItem = BaseLibaryItem &
+  (
+    | { subkind: 'json-schema'; data: ResponseSchema }
+    | { subkind: 'embedding'; data: { lines: string[] } }
+  )

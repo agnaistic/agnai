@@ -1,4 +1,4 @@
-FROM node:20.10.0-bullseye-slim
+FROM node:26.10.0-trixie-slim
 
 # Set working directory
 WORKDIR /app
@@ -7,7 +7,7 @@ WORKDIR /app
 VOLUME [ "/app/db", "/app/assets", "/app/dist/assets", "/app/extras" ]
 
 # Install pnpm globally
-RUN npm install pnpm@8.6.0 -g
+RUN npm install pnpm@10 -g
 
 # SHA used for versioning
 ARG SHA=unknown
@@ -17,7 +17,7 @@ ADD package.json pnpm-lock.yaml ./
 RUN pnpm i --frozen-lockfile
 
 # Add configuration and source files
-ADD tailwind.config.js tsconfig.json .babelrc .postcssrc .prettierrc srv.tsconfig.json ./
+ADD tailwind.config.js tsconfig.json vite.config.mts .postcssrc .prettierrc srv.tsconfig.json ./
 ADD common/ ./common/
 ADD srv/ ./srv/
 ADD web/ ./web

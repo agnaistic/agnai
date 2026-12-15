@@ -1,8 +1,20 @@
 import { A, useNavigate, useParams } from '@solidjs/router'
 import { Component, createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js'
-import { AllChat, characterStore, chatStore } from '../../store'
+import {
+  AllChat,
+  characterStore,
+  chatStore,
+  pageStore,
+  presetStore,
+  quickCreateChat,
+} from '../../store'
 import PageHeader from '../../shared/PageHeader'
-import { Edit, Import, Plus, Trash, SortAsc, SortDesc } from 'lucide-solid'
+import Edit from 'lucide-solid/icons/square-pen'
+import Import from 'lucide-solid/icons/import'
+import Plus from 'lucide-solid/icons/plus'
+import Trash from 'lucide-solid/icons/trash'
+import SortAsc from 'lucide-solid/icons/arrow-up-narrow-wide'
+import SortDesc from 'lucide-solid/icons/arrow-down-wide-narrow'
 import ImportChatModal from './ImportChat'
 import { setComponentPageTitle, toDuration } from '../../shared/util'
 import { ConfirmModal } from '../../shared/Modal'
@@ -25,6 +37,8 @@ import {
 import Loading from '/web/shared/Loading'
 import { ManualPaginate, usePagination } from '/web/shared/Paginate'
 import { Page } from '/web/Layout'
+import { on } from 'solid-js'
+import { toMap } from '/common/util'
 
 const baseSortOptions = [
   { value: 'chat-updated', label: 'Chat Activity', kind: 'chat' },
@@ -54,10 +68,10 @@ const CharacterChats: Component = () => {
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
       characterId: chat.characterId,
-      characters: toChatListState(s.allChars.map, chat),
+      characters: toChatListState(chars.map, chat),
       messageCount: chat.messageCount,
+      genPreset: chat.genPreset,
     })),
-    chars: s.allChars.map,
   }))
 
   const sortOptions = createMemo(() => {
@@ -99,12 +113,17 @@ const CharacterChats: Component = () => {
     saveListCache(next)
   })
 
-  createEffect(() => {
-    if (!charId()) return
-    if (sortField() === 'character-name' || sortField() === 'character-created') {
-      setSortField('chat-updated')
-    }
-  })
+  createEffect(
+    on(
+      () => charId(),
+      () => {
+        if (!charId()) return
+        if (sortField() === 'character-name' || sortField() === 'character-created') {
+          setSortField('chat-updated')
+        }
+      }
+    )
+  )
 
   const chats = createMemo(() => {
     const filterCharId = charId()
@@ -127,32 +146,42 @@ const CharacterChats: Component = () => {
   })
 
   onMount(() => {
-    if (!chars.loaded) {
-      characterStore.getCharacters()
-    }
-
-    chatStore.getAllChats()
+    characterStore.getAllChats()
   })
 
   const Options = () => (
     <>
       <button
         class={`btn-primary w-full items-center justify-start py-2 sm:w-fit sm:justify-center`}
-        onClick={() => setImport(true)}
+        onClick={(ev) => {
+          ev.preventDefault()
+          setImport(true)
+        }}
       >
         <Import /> <span class="hidden sm:inline">Import</span>
       </button>
       <Show when={!!params.id}>
         <button
           class={`btn-primary w-full items-center justify-start py-2 sm:w-fit sm:justify-center`}
-          onClick={() => nav(`/character/${params.id}/edit`)}
+          onClick={(ev) => {
+            ev.preventDefault()
+            nav(`/character/${params.id}/edit`)
+          }}
         >
           <Edit /> <span class="hidden sm:inline">Edit</span>
         </button>
       </Show>
       <button
         class={`btn-primary w-full items-center justify-start py-2 sm:w-fit sm:justify-center`}
-        onClick={() => nav(`/chats/create/${params.id || ''}`)}
+        onClick={(ev) => {
+          ev.preventDefault()
+          if (params.id) {
+            quickCreateChat(params.id, nav)
+            return
+          }
+
+          nav(`/chats/create/${params.id || ''}`)
+        }}
       >
         <Plus /> <span class="hidden sm:inline">New</span>
       </button>
@@ -223,7 +252,7 @@ const CharacterChats: Component = () => {
         fallback={<NoChats character={chars.list.find((c) => c._id === params.id)?.name} />}
       >
         <Chats
-          allChars={state.chars}
+          allChars={chars.map}
           chats={pager.items()}
           chars={chars.list}
           sortField={sortField()}
@@ -255,6 +284,9 @@ const Chats: Component<{
 }> = (props) => {
   const [showDelete, setDelete] = createSignal('')
 
+  const pages = pageStore((s) => ({ flags: s.flags }))
+  const presets = presetStore((s) => ({ map: toMap(s.presets) }))
+
   const groups = createMemo(() => {
     const chars = props.charId ? props.chars.filter((ch) => ch._id === props.charId) : props.chars
 
@@ -263,6 +295,14 @@ const Chats: Component<{
 
   const confirmDelete = () => {
     chatStore.deleteChat(showDelete(), () => setDelete(''))
+  }
+
+  const chatName = (chat: ChatLine) => {
+    if (chat.characters.length === 1) {
+      return `Chat with ${chat.characters[0].name}`
+    }
+
+    return `Chat with ${chat.characters[0].name} and ${chat.characters.length - 1} others`
   }
 
   return (
@@ -283,6 +323,7 @@ const Chats: Component<{
                     <A
                       class="flex w-10/12 cursor-pointer gap-2 sm:w-11/12"
                       href={`/chat/${chat._id}`}
+                      aria-label={chatName(chat)}
                     >
                       <div class="ml-4 flex items-center">
                         <div class="relative flex-shrink-0">
@@ -321,13 +362,25 @@ const Chats: Component<{
                             <Show when={chat.messageCount !== undefined}>
                               &nbsp;({chat.messageCount})
                             </Show>
+                            <Show when={pages.flags.debug}>
+                              {' '}
+                              {chat.genPreset
+                                ? presets.map[chat.genPreset]
+                                  ? 'ok'
+                                  : 'bad'
+                                : 'n/a'}
+                            </Show>
                           </span>
                         </div>
                       </div>
                     </A>
-                    <div class="flex items-center px-2" onClick={() => setDelete(chat._id)}>
+                    <button
+                      aria-label="Delete Chat"
+                      class="flex items-center px-2"
+                      onClick={() => setDelete(chat._id)}
+                    >
                       <Trash size={20} class="icon-button" />
-                    </div>
+                    </button>
                   </div>
                 )}
               </For>
@@ -340,14 +393,14 @@ const Chats: Component<{
         show={!!showDelete()}
         close={() => setDelete('')}
         confirm={confirmDelete}
-        message="Are you sure wish to delete the conversation?"
+        message="Are you sure you wish to delete the conversation?"
       />
     </div>
   )
 }
 
 const NoChats: Component<{ character?: string }> = (props) => {
-  const state = chatStore()
+  const state = characterStore((s) => ({ loaded: s.characters.loaded > 0 }))
   return (
     <Show
       when={state.loaded}

@@ -1,6 +1,6 @@
 import './convertible.scss'
 import { Component, JSX, Switch } from 'solid-js'
-import { X } from 'lucide-solid'
+import X from 'lucide-solid/icons/x'
 import { useBgStyle, usePane } from '../hooks'
 import Modal from '../Modal'
 import { Match } from 'solid-js'
@@ -35,7 +35,7 @@ export const Convertible: Component<ConvertibleProps> = (props) => {
               </div>
             </div>
           </div>
-          <div style={{ 'grid-area': 'content' }} class="overflow-y-auto px-2">
+          <div style={{ 'grid-area': 'content' }} class="overflow-y-auto overflow-x-hidden px-2">
             {body}
           </div>
           <Footer>{props.footer}</Footer>

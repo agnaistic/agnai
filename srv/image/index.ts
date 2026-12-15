@@ -5,20 +5,33 @@ import { store } from '../db'
 import { config } from '../config'
 import { v4 } from 'uuid'
 import { saveFile } from '../api/upload'
-import { handleSDImage } from './stable-diffusion'
+import { handleSDImage, handleSwarmImage } from './stable-diffusion'
 import { sendGuest, sendMany, sendOne } from '../api/ws'
 import { handleHordeImage } from './horde'
 import { AppSchema } from '/common/types'
-import { ImageSettings } from '/common/types/image-schema'
+import { BaseImageSettings, ImageProviderSettings } from '/common/types/image-schema'
+import { getImagePrompt, getImageSettings } from '/common/image'
+import { StatusError } from '../api/wrap'
 
 const DEFAULT_NEGATIVE = ``
 
 export async function generateImageSync(opts: ImageGenerateRequest, log: AppLog) {
-  const imageSettings = opts.user.images
-  const prompt = getImagePrompt(opts, imageSettings)
+  const providerId = opts.user.imageProviderId || (opts.user.images as any)?.type || 'horde'
+  const presetId = opts.user.imagePresetId
+
+  const preset = opts.user.imagePresets?.find((p) => p._id === presetId)
+  const provider = opts.user.imageProviders?.find((i) => i._id === providerId)
+
+  if (!provider || !preset) {
+    throw new StatusError('Cannot locate Image Provider settings', 500)
+  }
+
+  const { prompt, rawPrompt } = getImagePrompt(opts, preset)
+  opts.raw_prompt = rawPrompt
 
   let { error, image } = await runImageGenerate({
-    imageSettings,
+    imageSettings: preset,
+    provider,
     user: opts.user,
     prompt,
     log,
@@ -51,23 +64,33 @@ export async function generateImage(opts: ImageGenerateRequest, log: AppLog, gue
     }
   }
 
-  const imageSettings = getImageSettings(chat, character, user)
-  const prompt = getImagePrompt(opts, imageSettings)
+  const { preset, provider } = getImageSettings(chat, character, user)
 
-  log.debug({ prompt, type: imageSettings?.type, source: chat?.imageSource }, 'Image prompt')
+  if (!provider) {
+    throw new StatusError('Cannot locate Image Provider', 500)
+  }
 
-  if (!guestId) {
+  if (!preset) {
+    throw new StatusError('Cannot locate Image Preset', 500)
+  }
+
+  const { prompt, rawPrompt } = getImagePrompt(opts, preset)
+  opts.raw_prompt = rawPrompt
+
+  log.debug({ prompt, source: chat?.imageSource }, 'Image prompt')
+
+  if (!guestId && !opts.sync) {
     sendOne(user._id, {
       type: 'image-generation-started',
       prompt,
-      negative: imageSettings?.negative || '',
-      service: imageSettings?.type,
+      negative: preset?.negative || '',
       requestId: opts.requestId,
     })
   }
 
   let { image, output, error } = await runImageGenerate({
-    imageSettings,
+    imageSettings: preset,
+    provider,
     user,
     prompt,
     log,
@@ -79,10 +102,11 @@ export async function generateImage(opts: ImageGenerateRequest, log: AppLog, gue
    * If the server is configured to save images: we will store the image, generate a message, then publish the message
    * Otherwise: We will broadcast the image content
    */
+
   if (image) {
     // Guest images do not get saved under any circumstances
 
-    if (typeof image.content === 'string' && image.content.startsWith('http')) {
+    if (typeof image.content === 'string' && image.content?.startsWith('http')) {
       output = image.content
     }
 
@@ -98,29 +122,45 @@ export async function generateImage(opts: ImageGenerateRequest, log: AppLog, gue
       }
 
       if (!guestId && chatId) {
-        const msg = await createImageMessage({
+        const msg = await updateMessageImages({
           chatId,
           userId: user._id,
           filename: output,
           memberIds: broadcastIds,
-          messageId,
+          messageId: messageId || opts.parentId!,
           imagePrompt: opts.prompt,
           append: opts.append,
-          meta: { negative: imageSettings?.negative },
-          parentId: opts.parentId,
+          meta: { negative: preset?.negative },
         })
 
-        if (msg) return
+        if (msg) return { output }
       }
     } else {
       output = output || (await saveFile(`temp-${v4()}.${image.ext}`, image.content, 300))
     }
   }
 
+  // If we are generating temporary images, persist the prompt to avoid re-generating the prompt for subsequent images
+  if (image && !guestId && messageId) {
+    const edited = await store.msgs.editMessage(messageId, { imagePrompt: opts.prompt })
+    sendMany(broadcastIds, {
+      type: 'message-edited',
+      chatId,
+      messageId,
+      message: edited?.msg,
+      imagePrompt: opts.prompt,
+    })
+  }
+
+  if (!image && !error) {
+    error = 'Invalid image settings (No handler found)'
+  }
+
   const message = image
     ? {
         type: 'image-generated',
         chatId,
+        messageId: messageId || opts.parentId,
         image: output,
         source: opts.source,
         requestId: opts.requestId,
@@ -128,28 +168,31 @@ export async function generateImage(opts: ImageGenerateRequest, log: AppLog, gue
     : {
         type: 'image-failed',
         chatId,
-        error: error || 'Invalid image settings (No handler found)',
+        error,
         requestId: opts.requestId,
       }
 
-  if (broadcastIds.length) {
-    sendMany(broadcastIds, message)
-  } else if (guestId) {
-    sendGuest(guestId, message)
+  if (!opts.sync) {
+    if (broadcastIds.length) {
+      sendMany(broadcastIds, message)
+    } else if (guestId) {
+      sendGuest(guestId, message)
+    }
   }
 
-  return { output }
+  return { output, error }
 }
 
 async function runImageGenerate(options: {
-  imageSettings: ImageSettings | undefined
+  imageSettings: BaseImageSettings
+  provider: ImageProviderSettings
   user: AppSchema.User
   prompt: string
   log: AppLog
   guestId: string | undefined
   opts: ImageGenerateRequest
 }) {
-  const { imageSettings, user, prompt, log, guestId, opts } = options
+  const { imageSettings, user, prompt, log, guestId, opts, provider } = options
 
   let image: ImageAdapterResponse | undefined
   let output: string = ''
@@ -158,10 +201,36 @@ async function runImageGenerate(options: {
   const negative = imageSettings?.negative || DEFAULT_NEGATIVE
 
   try {
-    switch (imageSettings?.type || 'horde') {
+    switch (provider.type) {
+      case 'swarm': {
+        image = await handleSwarmImage(
+          {
+            user,
+            prompt,
+            negative,
+            settings: imageSettings,
+            provider,
+            override: opts.model,
+            params: opts.params,
+            raw_prompt: opts.prompt,
+          },
+          log,
+          guestId
+        )
+        break
+      }
+
       case 'novel':
         image = await handleNovelImage(
-          { user, prompt, negative, settings: imageSettings },
+          {
+            user,
+            prompt,
+            negative,
+            settings: imageSettings,
+            provider,
+            params: opts.params,
+            raw_prompt: opts.prompt,
+          },
           log,
           guestId
         )
@@ -169,8 +238,18 @@ async function runImageGenerate(options: {
 
       case 'sd':
       case 'agnai':
+      case 'openai':
         image = await handleSDImage(
-          { user, prompt, negative, settings: imageSettings, override: opts.model },
+          {
+            user,
+            prompt,
+            negative,
+            settings: imageSettings,
+            provider,
+            override: opts.model,
+            params: opts.params,
+            raw_prompt: opts.prompt,
+          },
           log,
           guestId
         )
@@ -179,82 +258,41 @@ async function runImageGenerate(options: {
       case 'horde':
       default:
         image = await handleHordeImage(
-          { user, prompt, negative, settings: imageSettings },
+          {
+            user,
+            prompt,
+            negative,
+            settings: imageSettings,
+            provider,
+            params: opts.params,
+            raw_prompt: opts.prompt,
+          },
           log,
           guestId
         )
         break
     }
   } catch (ex: any) {
-    error = ex.message || ex
+    log.error(
+      { err: ex, body: ex.body },
+      `[${provider?.type || 'default'}] Image generation failed `
+    )
+
+    error = `Request failed: ${ex.message || ex}`
   }
 
   return { image, output, error }
 }
 
-function getImagePrompt(opts: ImageGenerateRequest, imageSettings: ImageSettings | undefined) {
-  let parsed = opts.prompt.replace(/\{\{prompt\}\}/g, ' ')
-  let prompt = parsed
-
-  if (imageSettings?.template) {
-    prompt = imageSettings.template.replace(/\{\{prompt\}\}/g, parsed)
-    if (!prompt.includes(parsed)) {
-      prompt = prompt + ' ' + parsed
-    }
-  }
-
-  prompt = prompt.trim()
-
-  if (!opts.noAffix) {
-    const parts = [prompt]
-    if (imageSettings?.prefix) {
-      parts.unshift(imageSettings.prefix)
-    }
-
-    if (imageSettings?.suffix) {
-      parts.push(imageSettings.suffix)
-    }
-
-    prompt = parts
-      .join(', ')
-      .split(',')
-      .filter((p) => !!p.trim())
-      .join(', ')
-      .replace(/,+/g, ',')
-      .replace(/ +/g, ' ')
-  }
-
-  return prompt
-}
-
-function getImageSettings(
-  chat: AppSchema.Chat | null | undefined,
-  character: AppSchema.Character | undefined,
-  user: AppSchema.User
-) {
-  let imageSettings =
-    chat?.imageSource === 'main-character' || chat?.imageSource === 'last-character'
-      ? character?.imageSettings
-      : chat?.imageSource === 'chat'
-      ? chat?.imageSettings
-      : user.images
-
-  if (!imageSettings) {
-    imageSettings = user.images
-  }
-  return imageSettings
-}
-
-async function createImageMessage(opts: {
+async function updateMessageImages(opts: {
   chatId: string
   userId: string
   filename: string
-  messageId?: string
+  messageId: string
   memberIds: string[]
   imagePrompt: string
   append?: boolean
   meta?: any
-  parentId: string | undefined
 }) {
   const chat = opts.chatId ? await store.chats.getChatOnly(opts.chatId) : undefined
   if (!chat) return
@@ -262,50 +300,23 @@ async function createImageMessage(opts: {
   const char = await store.characters.getCharacter(chat.userId, chat.characterId)
   if (!char) return
 
-  if (opts.messageId && !opts.append) {
-    const msg = await store.msgs.editMessage(opts.messageId, {
-      msg: opts.filename,
-      adapter: 'image',
-      meta: opts.meta,
-    })
-    sendMany(opts.memberIds, {
-      type: 'message-retry',
-      chatId: opts.chatId,
-      messageId: opts.messageId,
-      message: opts.filename,
-      adapter: 'image',
-    })
-    return msg
-  } else if (opts.messageId && opts.append) {
-    const prev = await store.msgs.getMessage(opts.messageId)
-    const extras = prev?.extras || []
-    extras.push(opts.filename)
-    await store.msgs.editMessage(opts.messageId, { adapter: 'image', extras })
-    sendMany(opts.memberIds, {
-      type: 'message-retry',
-      chatId: opts.chatId,
-      messageId: opts.messageId,
-      message: prev?.msg || '',
-      extras,
-      adapter: 'image',
-    })
-    if (prev) prev.extras = extras
-    return prev
-  } else {
-    const msg = await store.msgs.createChatMessage({
-      chatId: opts.chatId!,
-      message: opts.filename,
-      characterId: char._id,
-      adapter: 'image',
-      ooc: false,
-      imagePrompt: opts.imagePrompt,
-      event: undefined,
-      meta: opts.meta,
-      parent: opts.parentId,
-      name: char.name,
-    })
+  const messageId = opts.messageId
+  const original = await store.msgs.getMessage(messageId)
+  if (!original) return
 
-    sendMany(opts.memberIds, { type: 'message-created', msg, chatId: opts.chatId })
-    return msg
-  }
+  const extras = (original?.extras || []).concat(opts.filename)
+
+  const msg = await store.msgs.editMessage(messageId, {
+    imagePrompt: opts.imagePrompt,
+    extras,
+    meta: opts.meta,
+  })
+  sendMany(opts.memberIds, {
+    type: 'message-edited',
+    chatId: opts.chatId,
+    messageId,
+    extras,
+    imagePrompt: opts.imagePrompt,
+  })
+  return msg
 }

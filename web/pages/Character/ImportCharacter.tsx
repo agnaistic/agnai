@@ -1,4 +1,5 @@
-import { Import, X } from 'lucide-solid'
+import Import from 'lucide-solid/icons/import'
+import X from 'lucide-solid/icons/x'
 import { Component, For, Show, createSignal, onMount } from 'solid-js'
 import FileInput, { FileInputResult } from '../../shared/FileInput'
 import Modal from '../../shared/Modal'
@@ -16,7 +17,7 @@ const ImportCharacterModal: Component<{
   charhubPath?: string
   single?: boolean
 }> = (props) => {
-  const state = characterStore()
+  const state = characterStore((s) => ({ creating: s.creating }))
   const [imported, setImported] = createSignal<NewCharacter[]>([])
   const [images, setImages] = createSignal<Array<File | undefined>>([])
   const [failed, setFailed] = createSignal<string[]>([])

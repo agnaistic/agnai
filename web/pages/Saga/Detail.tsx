@@ -1,4 +1,4 @@
-import * as Purify from 'dompurify'
+import Purify from 'dompurify'
 import {
   Component,
   For,
@@ -21,16 +21,14 @@ import { formatResponse, sagaStore } from './state'
 import { markdown } from '/web/shared/markdown'
 import Modal from '/web/shared/Modal'
 import { GuidanceHelp } from './Help'
-import {
-  Cog,
-  HelpCircle,
-  LoaderCircle,
-  MoreHorizontal,
-  Pencil,
-  RefreshCw,
-  Sliders,
-  Trash,
-} from 'lucide-solid'
+import Cog from 'lucide-solid/icons/cog'
+import HelpCircle from 'lucide-solid/icons/circle-question-mark'
+import LoaderCircle from 'lucide-solid/icons/loader-circle'
+import MoreHorizontal from 'lucide-solid/icons/ellipsis'
+import Pencil from 'lucide-solid/icons/pencil'
+import RefreshCw from 'lucide-solid/icons/refresh-cw'
+import Sliders from 'lucide-solid/icons/sliders-vertical'
+import Trash from 'lucide-solid/icons/trash'
 import { useNavigate, useParams, useSearchParams } from '@solidjs/router'
 import { ImportTemplate } from './ImportModal'
 import Loading from '/web/shared/Loading'
@@ -46,7 +44,7 @@ import { trimSentence } from '/common/util'
 import { getHeaderBg, sticky } from '/web/shared/util'
 
 export const SagaDetail: Component = (props) => {
-  const user = userStore()
+  const user = userStore((s) => ({ ui: s.ui, current: s.current }))
   const state = sagaStore((s) => {
     const responses = s.state.responses.map((res) => trimResponse(res, user.ui.trimSentences))
     const init = s.state.init ? trimResponse(s.state.init, user.ui.trimSentences) : undefined
@@ -223,7 +221,7 @@ const LoadModal: Component<{ close: () => void }> = (props) => {
 }
 
 const Header: Component<{ template: Saga.Template; session: Saga.Session }> = (props) => {
-  const user = userStore()
+  const user = userStore((s) => ({ ui: s.ui }))
   const header = createMemo(() => getHeaderBg(user.ui.mode))
   const [_, setParams] = useSearchParams()
   return (
@@ -251,7 +249,12 @@ const Footer: Component<{
   send: (text: string, onSuccess?: () => void) => void
   rendering: boolean
 }> = (props) => {
-  const state = sagaStore()
+  const state = sagaStore((s) => ({
+    busy: s.busy,
+    state: s.state,
+    template: s.template,
+    sessions: s.sessions,
+  }))
   const params = useParams()
   const nav = useNavigate()
 

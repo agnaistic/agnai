@@ -1,8 +1,15 @@
+import crypto from 'crypto'
 import { AppSchema } from './types/schema'
 import { defaultPresets } from './default-preset'
 import { SD_SAMPLER } from './image'
 import { toArray } from './util'
 import type { AppLog } from '../srv/middleware'
+import { v4 } from 'uuid'
+import { BaseImageSettings, ImageProviderSettings } from './types/image-schema'
+
+export const HORDE_SEED = v4()
+
+const ALGO = 'aes256'
 
 const HORDE_GUEST_KEY = '0000000000'
 const baseUrl = 'https://aihorde.net/api/v2'
@@ -94,29 +101,30 @@ type GenerateOpts = {
 export async function generateImage(
   user: AppSchema.User,
   prompt: string,
-  negative: string,
+  preset: BaseImageSettings,
+  provider: ImageProviderSettings,
   onTick: (status: HordeCheck) => void,
   log: AppLog = logger
 ) {
   const base = user.images
-  const settings = user.images?.horde || defaults.image
 
   const payload = {
-    prompt: `${prompt.slice(0, 500)} ### ${negative}`,
+    prompt: `${prompt.slice(0, 500)} ### ${preset.negative}`,
     params: {
       height: base?.height ?? 1024,
       width: base?.width ?? 1024,
       cfg_scale: base?.cfg ?? 9,
-      seed: Math.trunc(Math.random() * 1_000_000_000).toString(),
+      clip_skip: base?.clipSkip,
+      denoising_strength: 1,
       karras: false,
       n: 1,
       post_processing: [],
-      sampler_name: settings.sampler ?? defaults.image.sampler,
+      sampler_name: preset.sampler ?? defaults.image.sampler,
       steps: base?.steps ?? 28,
     },
     censor_nsfw: false,
     nsfw: true,
-    models: [settings.model || 'stable_diffusion'],
+    models: [provider.model || 'stable_diffusion'],
     r2: false,
     replacement_filter: true,
     trusted_workers: user.hordeUseTrusted ?? false,
@@ -125,15 +133,21 @@ export async function generateImage(
   log?.debug({ ...payload, prompt: null }, 'Horde payload')
   log?.debug(`Prompt:\n${payload.prompt}`)
 
+  let key = user.hordeKey
+    ? user.hordeKey
+    : user.userHordeKey
+    ? decryptText(user.userHordeKey)
+    : HORDE_GUEST_KEY
+
   const image = await generate({
     type: 'image',
     payload,
-    key: user.hordeKey || HORDE_GUEST_KEY,
+    key,
     onTick,
   })
 
-  if (!image.text.startsWith('data:') && typeof window !== 'undefined') {
-    image.text = `data:image/image;base64,${image.text}`
+  if (!image.text?.startsWith('data:') && typeof window !== 'undefined') {
+    image.text = `data:image/png;base64,${image.text}`
   }
 
   return image
@@ -280,6 +294,16 @@ function wait(secs: number) {
   return new Promise((resolve) => setTimeout(resolve, secs * 1000))
 }
 
+function decryptText(text: string) {
+  try {
+    const decipher = crypto.createDecipher(ALGO, HORDE_SEED)
+    const decrypted = decipher.update(text, 'hex', 'utf8') + decipher.final('utf8')
+    return decrypted
+  } catch (ex) {
+    return text
+  }
+}
+
 export type FindUserResponse = {
   kudos_details: {
     accumulated: number
@@ -307,3 +331,6 @@ export type FindUserResponse = {
   trusted: number
   pseudonymous: number
 }
+
+// https://call.whatsapp.com/video/K5gnvNx1nZHXlDCgR7yKU0
+// https://call.whatsapp.com/video/K5gnvNx1nZHXlDCgR7yKU0

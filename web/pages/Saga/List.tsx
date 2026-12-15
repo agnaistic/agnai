@@ -8,7 +8,8 @@ import Divider from '/web/shared/Divider'
 import { markdown } from '/web/shared/markdown'
 import { neat } from '/common/util'
 import Button from '/web/shared/Button'
-import { PlusIcon, TrashIcon } from 'lucide-solid'
+import PlusIcon from 'lucide-solid/icons/plus'
+import TrashIcon from 'lucide-solid/icons/trash'
 import { GuidanceHelp } from './Help'
 import { toSessionUrl } from './util'
 import { Saga } from '/common/types'
@@ -16,7 +17,11 @@ import { Page } from '/web/Layout'
 
 export const SagaList: Component = (props) => {
   const nav = useNavigate()
-  const state = sagaStore()
+  const state = sagaStore((s) => ({
+    templates: s.templates,
+    sessions: s.sessions,
+    inited: s.inited,
+  }))
 
   onMount(() => sagaStore.init())
 
@@ -91,7 +96,7 @@ export const SagaList: Component = (props) => {
 export const SessionList: Component<{
   onSession?: () => void
 }> = (props) => {
-  const state = sagaStore()
+  const state = sagaStore((s) => ({ templates: s.templates, sessions: s.sessions, state: s.state }))
 
   const templates = createMemo(() => {
     const list = state.templates

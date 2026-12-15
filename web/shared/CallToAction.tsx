@@ -1,7 +1,7 @@
 import { Component, createMemo, createSignal, JSX, Show } from 'solid-js'
 import { ThemeColor } from '/common/types/ui'
 import { getRgbaFromVar, getRootRgb } from './colors'
-import { X } from 'lucide-solid'
+import X from 'lucide-solid/icons/x'
 import { UserType } from '/common/types/admin'
 import { userStore } from '../store'
 
@@ -16,7 +16,7 @@ export const CallToAction: Component<{
   width?: 'full' | 'fit'
 }> = (props) => {
   const [open, setOpen] = createSignal(true)
-  const user = userStore()
+  const user = userStore((s) => ({ userType: s.userType }))
 
   const canShow = createMemo(() => {
     if (!props.targets || props.targets === 'all') return true

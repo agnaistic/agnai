@@ -1,4 +1,7 @@
-import { AlertTriangle, Save, X } from 'lucide-solid'
+import AlertTriangle from 'lucide-solid/icons/triangle-alert'
+import Download from 'lucide-solid/icons/download'
+import Save from 'lucide-solid/icons/save'
+import X from 'lucide-solid/icons/x'
 import {
   Component,
   Match,
@@ -12,13 +15,12 @@ import {
 } from 'solid-js'
 import AvatarIcon from '../../shared/AvatarIcon'
 import Button from '../../shared/Button'
-import FileInput, { FileInputResult } from '../../shared/FileInput'
+import FileInput, { FileInputResult, getFileAsString } from '../../shared/FileInput'
 import Modal, { RootModal } from '../../shared/Modal'
 import TextInput from '../../shared/TextInput'
-import { setComponentPageTitle } from '../../shared/util'
-import { adminStore, settingStore, toastStore, userStore } from '../../store'
+import { downloadJson, setComponentPageTitle } from '../../shared/util'
+import { adminStore, pageStore, settingStore, toastStore, userStore } from '../../store'
 import { Pill, TitleCard } from '/web/shared/Card'
-import { rootModalStore } from '/web/store/root-modal'
 import { useNavigate, useSearchParams } from '@solidjs/router'
 import { SubscriptionPage } from './SubscriptionPage'
 import { useTabs } from '/web/shared/Tabs'
@@ -26,18 +28,21 @@ import { Page } from '/web/Layout'
 import { useGoogleReady } from '/web/shared/hooks'
 import { startTour } from '/web/tours'
 import { createStore } from 'solid-js/store'
+import { isLoggedIn } from '/web/store/api'
+import { localApi } from '/web/store/data/storage'
 
 export const ProfileModal: Component = () => {
-  const state = userStore()
+  const state = userStore((s) => ({ showProfile: s.showProfile }))
   const config = userStore((s) => ({ tiers: s.tiers.filter((t) => t.enabled) }))
   const tabs = useTabs(['Profile', 'Subscription'], 0)
+
   const [search, setSearch] = useSearchParams()
 
   createEffect(() => {
     const name = search.profile_tab || ''
     if (!name) return
 
-    const index = tabs.tabs.findIndex((t) => t.toLowerCase() === name.toLowerCase())
+    const index = tabs.tabs().findIndex((t) => t.toLowerCase() === name.toLowerCase())
     if (index > -1) {
       tabs.select(index)
     }
@@ -90,25 +95,27 @@ export const ProfileModal: Component = () => {
 }
 
 const ProfilePage: Component<{ footer?: (children: any) => void }> = (props) => {
-  let formRef: HTMLFormElement
   let googleRef: any
 
   setComponentPageTitle('My profile')
   const nav = useNavigate()
-  const state = userStore()
-  const admin = adminStore()
-  const settings = settingStore()
+  const state = userStore((s) => ({ profile: s.profile, user: s.user }))
+  const admin = adminStore((s) => ({ impersonating: s.impersonating }))
+  const settings = settingStore((s) => ({ config: s.config }))
+  const page = pageStore((s) => ({ flags: s.flags }))
 
   const [handle, setHandle] = createSignal(state.profile?.handle || '')
   const [pass, setPass] = createSignal(false)
   const [del, setDel] = createSignal(false)
   const [avatar, setAvatar] = createSignal<File | undefined>()
+  const [importing, setImporting] = createSignal(false)
+  const [downloadData, setDownloadData] = createSignal<any>()
   const google = useGoogleReady()
 
   const canuseGoogle = createMemo(
     () =>
       !!settings.config.serverConfig?.googleClientId &&
-      (settings.config.serverConfig?.googleEnabled || settings.flags.google)
+      (settings.config.serverConfig?.googleEnabled || page.flags.google)
   )
 
   const onAvatar = (files: FileInputResult[]) => {
@@ -121,6 +128,45 @@ const ProfilePage: Component<{ footer?: (children: any) => void }> = (props) => 
     const payload = { handle: handle(), avatar: avatar() }
     userStore.updateProfile(payload)
     userStore.modal(false)
+  }
+
+  const [guestData, setGuestData] = createSignal<any>()
+
+  const importGuestData = () => {
+    setGuestData(undefined)
+    const warning = (
+      <div class="flex flex-col items-center gap-2">
+        <FileInput
+          fieldName="guest-data-import"
+          accept=".txt, text/json, application/json"
+          label="Guest Data"
+          onUpdate={async (data) => {
+            if (!data?.[0]) return
+            const str = await getFileAsString(data[0])
+            const json = JSON.parse(str)
+            setGuestData(json)
+          }}
+        />
+        <div class="font-bold">!! WARNING !!</div>
+        <div>This will REPLACE all of your existing guest data.</div>
+        <div>Are you sure?</div>
+      </div>
+    )
+
+    pageStore.openConfirm({
+      message: warning,
+      onConfirm: async () => {
+        if (!guestData()) return
+        try {
+          setImporting(true)
+          await localApi.importGuestData(guestData())
+          setImporting(false)
+        } catch (ex: any) {
+          toastStore.error(ex, { prefix: `Import failed` })
+          setImporting(false)
+        }
+      },
+    })
   }
 
   onMount(() => {
@@ -144,7 +190,7 @@ const ProfilePage: Component<{ footer?: (children: any) => void }> = (props) => 
 
     if (!api) return
 
-    const enabled = settings.config.serverConfig?.googleEnabled || settings.flags.google
+    const enabled = settings.config.serverConfig?.googleEnabled || page.flags.google
 
     if (settings.config.serverConfig?.googleClientId && enabled) {
       api.initialize({
@@ -189,7 +235,7 @@ const ProfilePage: Component<{ footer?: (children: any) => void }> = (props) => 
 
   return (
     <Page>
-      <form ref={formRef!} onSubmit={submit} aria-label="Edit profile">
+      <div aria-label="Edit profile">
         <div class="flex flex-col gap-4">
           <div class="flex flex-col gap-2">
             <div class="flex flex-row gap-2">
@@ -205,7 +251,7 @@ const ProfilePage: Component<{ footer?: (children: any) => void }> = (props) => 
             <div class="flex flex-wrap items-center justify-center">
               You can{' '}
               <div class="inline">
-                <Button class="mx-1" size="sm" onClick={() => settingStore.toggleImpersonate(true)}>
+                <Button class="mx-1" size="sm" onClick={() => pageStore.toggleImpersonate(true)}>
                   Impersonate
                 </Button>{' '}
               </div>
@@ -300,9 +346,49 @@ const ProfilePage: Component<{ footer?: (children: any) => void }> = (props) => 
             onUpdate={onAvatar}
           />
 
-          <div>
-            <Button onClick={() => setPass(true)}>Change Password</Button>
-          </div>
+          <Show when={isLoggedIn()}>
+            <div>
+              <Button onClick={() => setPass(true)}>Change Password</Button>
+            </div>
+          </Show>
+
+          <Show when={state.user?._id === 'anon'}>
+            <TitleCard title="Guest Data" center>
+              <div class="flex flex-col items-center gap-3">
+                <div class="flex justify-center gap-4">
+                  <Button
+                    schema="success"
+                    onClick={async () => {
+                      const data = await localApi.getGuestData()
+                      setDownloadData(data)
+                    }}
+                  >
+                    Prepare Backup
+                  </Button>
+                  <Button disabled={importing()} schema="warning" onClick={importGuestData}>
+                    Import
+                  </Button>
+                </div>
+
+                <Show
+                  when={!!downloadData()}
+                  fallback={<span class="text-500">Backup Not Ready</span>}
+                >
+                  <div class="flex justify-center">
+                    <a
+                      class="link flex gap-1"
+                      onClick={() => {
+                        const data = downloadData()
+                        downloadJson(data, `guest-data-${Date.now()}.json`)
+                      }}
+                    >
+                      Download Guest Data <Download size={16} />
+                    </a>
+                  </div>
+                </Show>
+              </div>
+            </TitleCard>
+          </Show>
 
           <Show when={state.user?._id !== 'anon'}>
             <div class="flex justify-center gap-4">
@@ -333,7 +419,7 @@ const ProfilePage: Component<{ footer?: (children: any) => void }> = (props) => 
             <div class="mt-4 flex w-full justify-end">{footer}</div>
           </Show>
         </div>
-      </form>
+      </div>
       <PasswordModal show={pass()} close={() => setPass(false)} />
       <DeleteAccountModal show={del()} close={() => setDel(false)} />
     </Page>
@@ -378,31 +464,29 @@ const PasswordModal: Component<{ show: boolean; close: () => void }> = (props) =
         </>
       }
     >
-      <div>
-        <form class="flex flex-col gap-2">
-          <div class="w-full justify-center">Update your password</div>
-          <TextInput
-            type="password"
-            required
-            placeholder="New Password"
-            value={store.newPassword}
-            onChange={(ev) => setStore('newPassword', ev.currentTarget.value)}
-          />
-          <TextInput
-            type="password"
-            required
-            placeholder="Confirm Password"
-            value={store.confirmPassword}
-            onChange={(ev) => setStore('confirmPassword', ev.currentTarget.value)}
-          />
-        </form>
+      <div class="flex flex-col gap-2">
+        <div class="w-full justify-center">Update your password</div>
+        <TextInput
+          type="password"
+          required
+          placeholder="New Password"
+          value={store.newPassword}
+          onChange={(ev) => setStore('newPassword', ev.currentTarget.value)}
+        />
+        <TextInput
+          type="password"
+          required
+          placeholder="Confirm Password"
+          value={store.confirmPassword}
+          onChange={(ev) => setStore('confirmPassword', ev.currentTarget.value)}
+        />
       </div>
     </RootModal>
   )
 }
 
 const DeleteAccountModal: Component<{ show: boolean; close: () => void }> = (props) => {
-  const state = userStore()
+  const state = userStore((s) => ({ user: s.user }))
   const [username, setUsername] = createSignal('')
 
   const deleteAccount = () => {
@@ -413,46 +497,37 @@ const DeleteAccountModal: Component<{ show: boolean; close: () => void }> = (pro
     userStore.deleteAccount()
   }
 
-  rootModalStore.addModal({
-    id: 'delete-account-modal',
-    element: (
-      <Modal
-        title="Delete Account"
-        show={props.show}
-        close={props.close}
-        footer={
-          <>
-            <Button schema="secondary" onClick={props.close}>
-              Cancel
-            </Button>
-          </>
-        }
-        ariaLabel="Delete account"
-        ariaDescription="Warning: This window deletes your current account"
-      >
-        <div class="flex flex-col items-center gap-2">
-          <TitleCard type="rose" class="font-bold">
-            This is irreversible! Your account cannot be recovered if it is deleted.
-          </TitleCard>
-
-          <p>Enter your username then click "Confirm" to confirm the deletion of your account</p>
-
-          <TextInput
-            fieldName="delete-username"
-            onChange={(ev) => setUsername(ev.currentTarget.value)}
-            placeholder="Username"
-          />
-          <Button
-            disabled={username() !== state.user?.username}
-            schema="red"
-            onClick={deleteAccount}
-          >
-            Confirm Deletion
+  return (
+    <RootModal
+      title="Delete Account"
+      show={props.show}
+      close={props.close}
+      footer={
+        <>
+          <Button schema="secondary" onClick={props.close}>
+            Cancel
           </Button>
-        </div>
-      </Modal>
-    ),
-  })
+        </>
+      }
+      ariaLabel="Delete account"
+      ariaDescription="Warning: This window deletes your current account"
+    >
+      <div class="flex flex-col items-center gap-2">
+        <TitleCard type="rose" class="font-bold">
+          This is irreversible! Your account cannot be recovered if it is deleted.
+        </TitleCard>
 
-  return null
+        <p>Enter your username then click "Confirm" to confirm the deletion of your account</p>
+
+        <TextInput
+          fieldName="delete-username"
+          onChange={(ev) => setUsername(ev.currentTarget.value)}
+          placeholder="Username"
+        />
+        <Button disabled={username() !== state.user?.username} schema="red" onClick={deleteAccount}>
+          Confirm Deletion
+        </Button>
+      </div>
+    </RootModal>
+  )
 }

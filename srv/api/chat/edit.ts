@@ -5,6 +5,7 @@ import { StatusError, errors, handle } from '../wrap'
 import { sendMany } from '../ws'
 import { personaValidator } from './common'
 import { AppSchema } from '/common/types'
+import { optional } from '/common/valid/types'
 
 export const updateChat = handle(async ({ params, body, user, userId }) => {
   assertValid(
@@ -16,7 +17,7 @@ export const updateChat = handle(async ({ params, body, user, userId }) => {
       scenario: 'string?',
       sampleChat: 'string?',
       memoryId: 'string?',
-      overrides: { '?': 'any?', ...personaValidator },
+      overrides: optional({ ...personaValidator }),
       scenarioIds: ['string?'],
       useOverrides: 'boolean?',
       userEmbedId: 'string?',
@@ -25,6 +26,8 @@ export const updateChat = handle(async ({ params, body, user, userId }) => {
       postHistoryInstructions: 'string?',
       imageSource: 'string?',
       imageSettings: 'any?',
+      invisible: 'any?',
+      invisibleChars: 'any?',
     },
     body,
     true
@@ -53,6 +56,8 @@ export const updateChat = handle(async ({ params, body, user, userId }) => {
     scenarioStates: body.scenarioStates ?? prev.scenarioStates,
     imageSource: (body.imageSource as any) ?? prev.imageSource,
     imageSettings: body.imageSettings,
+    invisible: body.invisible ?? prev.invisible,
+    invisibleChars: body.invisibleChars ?? prev.invisibleChars,
   }
 
   if (body.useOverrides === false) {
@@ -91,6 +96,7 @@ export const updateMessage = handle(async ({ body, params, userId }) => {
 
   sendMany(prev.chat?.memberIds.concat(prev.chat.userId), {
     type: 'message-edited',
+    chatId: prev.chat._id,
     messageId: params.id,
     message: body.message,
   })
@@ -123,6 +129,7 @@ export const swapMessage = handle(async ({ body, params, userId }) => {
 
   sendMany(prev.chat?.memberIds.concat(prev.chat.userId), {
     type: 'message-swapped',
+    chatId: prev.chat._id,
     messageId: params.id,
     imagePrompt: body.imagePrompt || prev.msg.imagePrompt,
     message: body.msg || prev.msg.msg,
@@ -140,6 +147,13 @@ export const updateMessageProps = handle(async ({ body, params, userId }) => {
       extras: ['string?'],
       retries: ['string?'],
       json: 'any?',
+      characterId: 'string?',
+      userId: 'string?',
+      name: 'string?',
+      invisible: 'any?',
+      parent: 'string?',
+      meta: 'any?',
+      assignTree: 'boolean?',
     },
     body
   )
@@ -149,25 +163,36 @@ export const updateMessageProps = handle(async ({ body, params, userId }) => {
   if (!prev || !prev.chat) throw errors.NotFound
   if (prev.chat?.userId !== userId) throw errors.Forbidden
 
-  const update: Partial<AppSchema.ChatMessage> = {
-    imagePrompt: body.imagePrompt || prev.msg.imagePrompt,
-    msg: body.msg ?? prev.msg.msg,
-    retries: body.retries,
-    extras: body.extras || prev.msg.extras,
-    json: body.json || prev.msg.json,
-  }
+  const update: Partial<AppSchema.ChatMessage> = {}
+
+  if (body.imagePrompt !== undefined) update.imagePrompt = body.imagePrompt
+  if (body.msg) update.msg = body.msg
+  if (body.extras) update.extras = body.extras
+  if (body.retries) update.retries = body.retries
+  if (body.json) update.json = body.json
+  if (body.characterId) update.characterId = body.characterId
+  if (body.userId) update.userId = body.userId
+  if (body.name) update.name = body.name
+  if (body.invisible) update.invisible = body.invisible
+  if (body.parent) update.parent = body.parent
+  if (body.meta) update.meta = body.meta
 
   const message = await store.msgs.editMessage(params.id, {
     ...update,
     state: body.msg === undefined ? prev.msg.state : 'edited',
   })
 
-  sendMany(prev.chat?.memberIds.concat(prev.chat.userId), {
+  if (message && body.assignTree) {
+    await store.chats.update(message.chatId, { treeLeafId: message._id })
+  }
+
+  const members = [prev.chat.userId].concat(prev.chat.memberIds || [])
+  sendMany(members, {
     type: 'message-edited',
+    ...update,
+    chatId: prev.chat._id,
     messageId: params.id,
-    imagePrompt: body.imagePrompt || prev.msg.imagePrompt,
-    message: body.msg || prev.msg.msg,
-    extras: body.extras || prev.msg.extras,
+    message: body.msg ?? prev.msg.msg, // Backwards compatibility
   })
 
   return message

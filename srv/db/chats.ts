@@ -6,17 +6,41 @@ import { now } from './util'
 import { StatusError, errors } from '../api/wrap'
 import { parseTemplate } from '/common/template-parser'
 import { config } from '../config'
+import { sortAsc } from '/common/chat'
 
 export async function getChatOnly(id: string) {
   const chat = await db('chat').findOne({ _id: id })
   return chat
 }
 
-export async function getChat(id: string) {
+export async function assertChatOwner(opts: { userId: string; chatId: string }) {
+  const chat = await getChatOnly(opts.chatId)
+
+  if (!chat || chat.userId !== opts.userId) throw new StatusError(`Chat - Not allowed`, 405)
+}
+
+export async function getChatGraph(id: string) {
+  const chat = await getChatOnly(id)
+  const messages = (await db('chat-message')
+    .find({ chatId: id })
+    .project({ _id: 1, parent: 1, createdAt: 1 })
+    .toArray()) as Array<Pick<AppSchema.ChatMessage, '_id' | 'createdAt' | 'parent'>>
+
+  messages.sort(sortAsc)
+
+  return { chat, messages }
+}
+
+export async function getChat(id: string, impersonateId?: string) {
   const chat = await db('chat').findOne({ _id: id })
   if (!chat) return
 
   const charIds = Object.keys(chat.characters || {})
+
+  if (impersonateId) {
+    charIds.concat(impersonateId)
+  }
+
   const characters = await db('character')
     .find({ _id: { $in: charIds.concat(chat.characterId) } })
     .toArray()
@@ -60,6 +84,7 @@ export async function create(
     | 'genPreset'
     | 'mode'
     | 'imageSource'
+    | 'treeLeafId'
   >,
   profile: AppSchema.Profile,
   impersonating?: AppSchema.Character
@@ -89,6 +114,7 @@ export async function create(
     messageCount: props.greeting ? 1 : 0,
     tempCharacters: {},
     imageSource: props.imageSource,
+    treeLeafId: props.treeLeafId,
   }
 
   await db('chat').insertOne(doc)
@@ -97,8 +123,8 @@ export async function create(
     const { parsed } = await parseTemplate(props.greeting, {
       chat: doc,
       char,
-      impersonate: impersonating,
-      sender: profile,
+      // impersonate: impersonating,
+      // sender: profile,
       jsonValues: {},
     })
     const msg: AppSchema.ChatMessage = {
@@ -145,23 +171,54 @@ export async function canViewChat(senderId: string, chat: AppSchema.Chat) {
   return !!membership
 }
 
-export async function getAllChats(userId: string) {
+export async function getAllChats(userId: string, shallow?: boolean) {
   const memberships = await db('chat-member').find({ userId }).toArray()
 
+  const project = {
+    _id: 1,
+    userId: 1,
+    name: 1,
+    avatar: 1,
+    description: 1,
+    appearance: 1,
+    characterId: 1,
+    characters: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    genPreset: 1,
+    memoryId: 1,
+    userEmbedId: 1,
+    memberIds: 1,
+    scenarioIds: 1,
+    scenarioStates: 1,
+    imageProviderId: 1,
+    imagePresetId: 1,
+    imageSource: 1,
+    treeLeafId: 1,
+    favorite: 1,
+    folder: 1,
+    tags: 1,
+  }
+
+  const chats = await db('chat')
+    .find({
+      $or: [{ userId }, { _id: { $in: memberships.map((mem) => mem.chatId) } }],
+    })
+    .toArray()
+
+  const charIds = Array.from(new Set(chats.map((ch) => ch.characterId)).keys())
+
+  const characters = (await db('character')
+    .find({ $or: [{ userId }, { _id: { $in: charIds } }] })
+    .project(project)
+    .toArray()) as AppSchema.Character[]
+
   if (config.ui.chatCounts) {
-    const list = await db('chat')
+    const counts = (await db('chat')
       .aggregate([
         {
           $match: {
             $or: [{ userId }, { _id: { $in: memberships.map((mem) => mem.chatId) } }],
-          },
-        },
-        {
-          $lookup: {
-            from: 'character',
-            localField: 'characterId',
-            foreignField: '_id',
-            as: 'character',
           },
         },
         {
@@ -177,58 +234,24 @@ export async function getAllChats(userId: string) {
             messageCount: { $size: '$chatMessages' },
           },
         },
-        { $unwind: { path: '$character' } },
+        // { $unwind: { path: '$chat' } },
         {
           $project: {
             _id: 1,
-            userId: 1,
-            name: 1,
-            characterId: 1,
-            characters: 1,
-            createdAt: 1,
-            updatedAt: 1,
             messageCount: 1,
-            genPreset: 1,
-            'character.name': 1,
           },
         },
       ])
-      .toArray()
+      .toArray()) as Array<{ _id: string; messageCount: number }>
 
-    return list
+    const map = new Map(counts.map((item) => [item._id, item.messageCount]))
+
+    for (const item of chats) {
+      item.messageCount = map.get(item._id) ?? -1
+    }
   }
 
-  const list = await db('chat')
-    .aggregate([
-      {
-        $match: {
-          $or: [{ userId }, { _id: { $in: memberships.map((mem) => mem.chatId) } }],
-        },
-      },
-      {
-        $lookup: {
-          from: 'character',
-          localField: 'characterId',
-          foreignField: '_id',
-          as: 'character',
-        },
-      },
-      { $unwind: { path: '$character' } },
-      {
-        $project: {
-          _id: 1,
-          userId: 1,
-          name: 1,
-          characterId: 1,
-          characters: 1,
-          createdAt: 1,
-          updatedAt: 1,
-          'character.name': 1,
-        },
-      },
-    ])
-    .toArray()
-  return list
+  return { chats, characters }
 }
 
 export async function getActiveMembers(chatId: string) {
