@@ -9,7 +9,6 @@ import { Nav, NotificationBell, UserProfile } from '/web/Navigation'
 import Book from 'lucide-solid/icons/book'
 import Palette from 'lucide-solid/icons/palette'
 import Settings from 'lucide-solid/icons/settings'
-import Sliders from 'lucide-solid/icons/sliders-vertical'
 import Users from 'lucide-solid/icons/users'
 import Map from 'lucide-solid/icons/map'
 import Download from 'lucide-solid/icons/download'
@@ -22,6 +21,7 @@ import { ThirdPartyModel } from '/web/shared/PresetSettings/ThirdPartyModel'
 import { PresetProvider } from '../Settings/Provider'
 import { createEmitter } from '/web/shared/util'
 import { usePresetContext } from '/web/store/preset-context'
+import { PresetSelect } from '../../shared/PresetSelect'
 
 type NavProps = {
   ctx: ChatContext
@@ -93,6 +93,12 @@ const ChatNav: Component<NavProps> = (props) => {
     imageStore.showMessageImages({ id: last._id, position: -1 })
   }
 
+  const onPresetChanged = (presetId: string) => {
+    if (!props.ctx.chat?._id) return
+
+    setters.change({ chatId: props.ctx.chat._id, presetId })
+  }
+
   return (
     <>
       <UserProfile />
@@ -119,11 +125,11 @@ const ChatNav: Component<NavProps> = (props) => {
         <Settings size={size} /> Edit Chat
       </Nav.Item>
 
-      <Nav.Item onClick={() => props.togglePane('preset')}>
+      {/* <Nav.Item onClick={() => props.togglePane('preset')}>
         <Sliders class="min-w-[24px]" width={'24px'} size={size} />
         <span class="min-w-fit">Preset </span>
         <span class="text-500 ellipsis text-xs italic">{props.adapterLabel}</span>
-      </Nav.Item>
+      </Nav.Item> */}
 
       <Show when={isOwner()}>
         <Nav.Item onClick={() => props.togglePane('memory')}>
@@ -142,6 +148,12 @@ const ChatNav: Component<NavProps> = (props) => {
       </Show>
 
       <div class="flex flex-col gap-1">
+        <PresetSelect
+          selected={preset.current._id}
+          setPresetId={onPresetChanged}
+          downloadable={false}
+          onEdit={() => props.togglePane('preset')}
+        />
         <PresetProvider
           state={preset.current}
           setters={setters}

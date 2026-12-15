@@ -1,3 +1,4 @@
+import { Provider } from '/common/types/presets'
 import { AppSchema } from '../types'
 
 type Notifier = {
@@ -150,7 +151,12 @@ export function joinUrl(base: string, path: string) {
   return `${base}/${path}`
 }
 
-export async function getThirdPartyModels(url: string, key: string) {
+export async function getThirdPartyModels(opts: {
+  url: string
+  key?: string
+  provider?: Provider
+}) {
+  const { url, key, provider } = opts
   const headers: any = {
     Accept: 'application/json',
     'anthropic-version': '2023-06-01',
@@ -163,8 +169,20 @@ export async function getThirdPartyModels(url: string, key: string) {
     headers['x-api-key'] = key
   }
 
+  let modelUrl = joinUrl(url, 'models')
+
+  switch (provider?.provider) {
+    case 'known-featherless': {
+      modelUrl = 'https://api.featherless.ai/v1/models?available_on_current_plan=true'
+      break
+    }
+
+    default:
+      break
+  }
+
   {
-    const res = await fetch(joinUrl(url, 'models'), { headers, method: 'GET' })
+    const res = await fetch(modelUrl, { headers, method: 'GET' })
       .then((res) => res.json())
       .catch((err) => ({ err }))
 
@@ -179,6 +197,7 @@ export async function getThirdPartyModels(url: string, key: string) {
       }
     }
   }
+
   const autoUrl = joinUrl(url, 'v1')
   const res = await fetch(joinUrl(autoUrl, 'models'), { headers, method: 'GET' })
     .then((res) => res.json())

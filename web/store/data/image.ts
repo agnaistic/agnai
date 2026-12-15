@@ -43,6 +43,8 @@ export const ALLOWED_TYPES = new Map([
   ['apng', 'image/apng'],
   ['gif', 'image/gif'],
   ['webp', 'image/webp'],
+  ['mp4', 'video/mp4'],
+  ['webm', 'video/webm'],
 ])
 
 export function getImageType(image: string) {
@@ -155,7 +157,7 @@ export async function generateImagePrompt(opts: ImagePromptOpts) {
 
   const stream = await gen.generate(opts.messageId)
 
-  const result = await stream.promise
+  const result = await stream.promise.catch((err) => ({ error: err, result: undefined }))
 
   if (result.result?.response) {
     const { content } = extractReasoning(result.result.response)

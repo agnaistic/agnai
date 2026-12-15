@@ -90,7 +90,7 @@ export async function toChatMessages(req: GenerateRequestV2, counter?: TokenCoun
   const unused = Object.values(req.attachments || {}).flat()
 
   if (req.imageData) {
-    unused.push({ type: 'image', image: req.imageData })
+    unused.push({ type: 'image', url: req.imageData })
   }
 
   if (unused.length && lastUserIndex > 0) {
@@ -102,7 +102,7 @@ export async function toChatMessages(req: GenerateRequestV2, counter?: TokenCoun
     }
 
     for (const image of unused) {
-      msg.content.push({ type: 'image_url', image_url: { url: image.image } })
+      msg.content.push({ type: 'image_url', image_url: { url: image.url } })
     }
   }
 
@@ -155,8 +155,20 @@ function getAttachments(req: Pick<GenerateRequestV2, 'attachments'>, id: string 
 
   const messages: any[] = []
   for (const item of list) {
-    if (item.type !== 'image') continue
-    messages.push({ type: 'image_url', image_url: { url: item.image } })
+    switch (item.type) {
+      case 'image': {
+        messages.push({ type: 'image_url', image_url: { url: item.url } })
+        continue
+      }
+
+      case 'video': {
+        messages.push({ type: 'video_url', video_url: { url: item.url } })
+      }
+
+      default: {
+        continue
+      }
+    }
   }
 
   if (messages.length) return messages
@@ -178,14 +190,14 @@ function validateFirstMessageIsUser(messages: any[]) {
   return messages
 }
 
-export function stripImageContent(messages: any[]) {
+export function stripMediaContent(messages: any[]) {
   if (!messages) return []
   if (!Array.isArray(messages)) return messages
 
   const next = messages.map((msg) => {
     if (!Array.isArray(msg.content)) return msg
     const text = msg.content.find((m: any) => m.type === 'text')
-    return { ...msg, content: [text, { type: 'image_url', content: '[REDACTED]' }] }
+    return { ...msg, content: [text, { type: 'media', content: '[REDACTED]' }] }
   })
 
   return next

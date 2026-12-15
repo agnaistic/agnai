@@ -48,6 +48,7 @@ export type ImageState = {
 
 export type ImageSource = {
   type: 'collection' | 'url' | 'message'
+  ext?: 'image' | 'video'
   messageId?: string
   id: string
   initial?: number
@@ -222,7 +223,7 @@ export const imageStore = createStore<ImageState>('image', {
         opts.onImage?.(res.result.content)
       }
 
-      yield { imgWaiting: undefined }
+      yield { imgWaiting: undefined, captionWaiting: undefined }
 
       if (res.error) {
         console.log('[wait] create-img err')

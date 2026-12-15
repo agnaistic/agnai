@@ -1,4 +1,4 @@
-import { Component, createMemo, createSignal, For, Show } from 'solid-js'
+import { Component, createMemo, createSignal, For, Match, Show, Switch } from 'solid-js'
 import CircleX from 'lucide-solid/icons/circle-x'
 import Dices from 'lucide-solid/icons/dices'
 import VenetianMask from 'lucide-solid/icons/venetian-mask'
@@ -40,7 +40,7 @@ export const ChatFooter: Component<{
     const atts = msgs.attachments[props.ctx.chat._id]
     if (!atts) return
 
-    return atts.map((a) => a.image)
+    return atts.slice()
   })
 
   const isGroupChat = createMemo(() => {
@@ -112,12 +112,26 @@ export const ChatFooter: Component<{
         <Show when={!!attachments()?.length}>
           <div class="flex h-[40x] items-center gap-2 pl-4">
             <For each={attachments()}>
-              {(image) => (
-                <img
-                  src={image}
-                  class="h-[40px] cursor-pointer rounded-md"
-                  onClick={() => imageStore.showImage({ src: { type: 'url', id: image } })}
-                />
+              {({ type, url }) => (
+                <Switch>
+                  <Match when={type === 'image'}>
+                    <img
+                      src={url}
+                      class="h-[40px] cursor-pointer rounded-md"
+                      onClick={() => imageStore.showImage({ src: { type: 'url', id: url } })}
+                    />
+                  </Match>
+                  <Match when={type === 'video'}>
+                    <video
+                      class="h-[40px] cursor-pointer rounded-md"
+                      muted
+                      playsinline
+                      src={url + '#t=0.5'}
+                      preload="metadata"
+                      onClick={() => imageStore.showImage({ src: { type: 'url', id: url } })}
+                    />
+                  </Match>
+                </Switch>
               )}
             </For>
 

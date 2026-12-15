@@ -92,6 +92,7 @@ export interface SubscriptionModel extends GenSettings {
   maintenance?: {
     enabled: boolean
     reason: string
+    fallback: string
   }
 
   allowGuestUsage?: boolean

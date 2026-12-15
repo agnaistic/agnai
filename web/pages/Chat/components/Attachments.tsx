@@ -1,4 +1,14 @@
-import { Component, createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js'
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from 'solid-js'
 import { ChatContext } from '/web/store/context'
 import { AppSchema } from '/common/types'
 import { imageStore, msgStore, pageStore, toastStore } from '/web/store'
@@ -6,6 +16,7 @@ import CircleX from 'lucide-solid/icons/circle-x'
 import Modal from '/web/shared/Modal'
 import Button from '/web/shared/Button'
 import { round } from '/common/util'
+import { MsgAttachment } from '../../../../srv/adapter/type'
 
 export const MessageAttachments: Component<{ ctx: ChatContext; msg: AppSchema.ChatMessage }> = (
   props
@@ -14,62 +25,97 @@ export const MessageAttachments: Component<{ ctx: ChatContext; msg: AppSchema.Ch
     const list = props.ctx.attachments[props.msg._id]
     if (!list?.length) return []
 
-    const images: string[] = []
-
+    const media: MsgAttachment[] = []
     for (const item of list) {
-      if (item.type !== 'image') continue
-      images.push(item.image)
+      if ('url' in item === false) continue
+      media.push(item)
     }
 
-    return images
+    return media
   })
 
   return (
     <>
       <div class="flex flex-wrap gap-2">
         <For each={attachments()}>
-          {(image, index) => (
-            <div class="relative inline-block">
-              <img
-                class="max-h-8 cursor-pointer rounded-md sm:max-h-12"
-                src={image}
-                onClick={() =>
-                  imageStore.showImage({
-                    src: { type: 'url', id: image },
-                    actions: [
-                      {
-                        schema: 'warning',
-                        text: 'Remove',
-                        onClick: () => {
-                          imageStore.clearImage()
-                          msgStore.removeAttachment(props.msg._id, index())
-                        },
-                      },
-                    ],
-                  })
-                }
-              />
-              <button
-                class="icon-button absolute right-[-4px] top-[-4px] rounded-lg  bg-[#000]"
-                onClick={() => msgStore.removeAttachment(props.msg._id, index())}
-              >
-                <CircleX size={16} />
-              </button>
-            </div>
-          )}
+          {(image, index) => <Thumbnail attachment={image} index={index()} msg={props.msg} />}
         </For>
-        {/*<Show when={attachments().length > 0}>
-          <div
-            class="icon-button flex items-center"
-            onClick={() => msgStore.removeAttachment(props.msg._id, -1)}
-          >
-            <Tooltip tip="Remove all" position="top">
-              <CircleX size={20} />
-            </Tooltip>
-          </div>
-        </Show>*/}
       </div>
     </>
+  )
+}
+
+const Thumbnail: Component<{
+  msg: AppSchema.ChatMessage
+  attachment: MsgAttachment
+  index: number
+}> = (props) => {
+  const url = createMemo(() => props.attachment.url)
+  return (
+    <Switch>
+      <Match when={props.attachment.type === 'image'}>
+        <div class="relative inline-block">
+          <img
+            class="max-h-8 cursor-pointer rounded-md sm:max-h-12"
+            src={url()}
+            onClick={() =>
+              imageStore.showImage({
+                src: { type: 'url', id: url(), ext: 'image' },
+                actions: [
+                  {
+                    schema: 'warning',
+                    text: 'Remove',
+                    onClick: () => {
+                      imageStore.clearImage()
+                      msgStore.removeAttachment(props.msg._id, props.index)
+                    },
+                  },
+                ],
+              })
+            }
+          />
+          <button
+            class="icon-button absolute right-[-4px] top-[-4px] rounded-lg  bg-[#000]"
+            onClick={() => msgStore.removeAttachment(props.msg._id, props.index)}
+          >
+            <CircleX size={16} />
+          </button>
+        </div>
+      </Match>
+
+      <Match when={props.attachment.type === 'video'}>
+        <div class="relative inline-block">
+          <video
+            muted
+            playsinline
+            src={url() + '#t=0.5'}
+            preload="metadata"
+            class="max-h-8 cursor-pointer rounded-md sm:max-h-12"
+            onClick={() =>
+              imageStore.showImage({
+                src: { type: 'url', id: url(), ext: 'video' },
+                actions: [
+                  {
+                    schema: 'warning',
+                    text: 'Remove',
+                    onClick: () => {
+                      imageStore.clearImage()
+                      msgStore.removeAttachment(props.msg._id, props.index)
+                    },
+                  },
+                ],
+              })
+            }
+          />
+          <button
+            class="icon-button absolute right-[-4px] top-[-4px] rounded-lg  bg-[#000]"
+            onClick={() => msgStore.removeAttachment(props.msg._id, props.index)}
+          >
+            <CircleX size={16} />
+          </button>
+        </div>
+      </Match>
+    </Switch>
   )
 }
 

@@ -840,7 +840,10 @@ const MessageOptions: Component<{
         show: !!props.canUseAttachments,
         onClick: () =>
           pageStore.openAttach(
-            { multiple: true, accept: 'image/jpg,image/png,image/jpeg' },
+            {
+              multiple: true,
+              accept: 'image/jpg,image/png,image/jpeg,image/webp/video/webm,video/mp4',
+            },
             (files) => attachImages(props.msg._id, files)
           ),
       },
@@ -854,7 +857,7 @@ const MessageOptions: Component<{
         show: !!props.canUseAttachments,
         onClick: () =>
           pageStore.openCapture((res) =>
-            msgStore.addAttachment(props.msg._id, [{ type: 'image', image: res.image }])
+            msgStore.addAttachment(props.msg._id, [{ type: 'image', url: res.image }])
           ),
       },
 
@@ -1435,10 +1438,17 @@ async function attachImages(msgId: string, files: FileInputResult[]) {
       continue
     }
 
+    const type = ext === 'mp4' || ext === 'webm' ? 'video' : 'image'
+
     const buffer = await getFileAsDataURL(file.file)
     if (!buffer) continue
-    const shrink = await resizeImage(buffer, { type: 'fit', max: 768 })
-    add.push({ type: 'image', image: shrink.content })
+
+    if (type === 'video') {
+      add.push({ type, url: buffer.content })
+    } else {
+      const shrink = await resizeImage(buffer, { type: 'fit', max: 768 })
+      add.push({ type, url: shrink.content })
+    }
   }
 
   msgStore.addAttachment(msgId, add)

@@ -10,7 +10,7 @@ import {
   Switch,
   Match,
 } from 'solid-js'
-import { PresetOption } from './adapter'
+import { getPresetOptions, PresetOption } from './adapter'
 import TextInput from './TextInput'
 import Button from './Button'
 import Modal, { RootModal } from './Modal'
@@ -74,7 +74,6 @@ export const PresetSelect: Component<{
   label?: JSX.Element | string
   helperText?: JSX.Element | string
   fieldName?: string
-  options: PresetOption[]
   setPresetId: (id: string) => void
   warning?: JSX.Element
   selected?: string
@@ -82,14 +81,19 @@ export const PresetSelect: Component<{
   downloadable?: boolean
   noneOption?: { label: string; value: string }
   editable?: { title: string }
+  onEdit?: () => void
 }> = (props) => {
   const [filter, setFilter] = createSignal('')
   const [newPreset, setNewPreset] = createSignal(false)
 
   const presets = presetStore((s) => ({ list: s.presets }))
 
+  const presetOptions = createMemo(() =>
+    getPresetOptions(presets.list, { builtin: true, base: true })
+  )
+
   const custom = createMemo(() => {
-    const filtered = props.options.filter(
+    const filtered = presetOptions().filter(
       (o) => o.custom && o.label.toLowerCase().includes(filter().toLowerCase())
     )
 
@@ -110,9 +114,9 @@ export const PresetSelect: Component<{
     if (opt === undefined) return <strong>None</strong>
 
     return (
-      <div class="flex flex-col">
-        <div class="text-600 text-xs">{opt.provider || 'Automatic'}</div>
-        <div class="font-bold">{opt.name}</div>
+      <div class="flex max-w-full flex-col">
+        <div class="text-600 truncate text-xs">{opt.provider || 'Automatic'}</div>
+        <div class="truncate font-bold">{opt.name}</div>
       </div>
     )
   })
@@ -157,8 +161,8 @@ export const PresetSelect: Component<{
             <TextInput class="hidden" fieldName={props.fieldName!} value={props.selected} />
           </Show>
 
-          <div class="flex w-full items-center gap-2">
-            <Button onClick={() => setShowSelectModal(true)} class="w-fit !py-0">
+          <div class="flex max-w-[calc(100%-48px)] items-center gap-2">
+            <Button onClick={() => setShowSelectModal(true)} class="max-w-full !py-0">
               {selectedLabel()}
             </Button>
 
@@ -168,14 +172,19 @@ export const PresetSelect: Component<{
               </Button>
             </Show>
 
-            <Show when={props.editable}>
+            <Show when={props.editable || props.onEdit}>
               <Button
-                onClick={() =>
+                onClick={() => {
+                  if (props.onEdit) {
+                    props.onEdit()
+                    return
+                  }
+
                   pageStore.openPreset({
                     presetId: props.selected || '',
                     title: props.editable?.title || '',
                   })
-                }
+                }}
                 disabled={!props.selected}
               >
                 <PencilIcon size={20} />

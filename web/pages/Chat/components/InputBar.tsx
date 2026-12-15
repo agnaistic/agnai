@@ -347,7 +347,7 @@ const InputBar: Component<{
   }
 
   const onCapture = (image: string) => {
-    msgStore.addAttachment(props.chat._id, [{ type: 'image', image }])
+    msgStore.addAttachment(props.chat._id, [{ type: 'image', url: image }])
   }
 
   const attach = async (files: File[]) => {
@@ -363,12 +363,17 @@ const InputBar: Component<{
           return
         }
 
-        if (file.size > 1024 * 1024 * 1024) {
-          toastStore.warn(`Attachment exceeds size limit (1MB)`)
+        if (file.size > 1024 * 1024 * 1024 * 5) {
+          toastStore.warn(`Attachment exceeds size limit (5MB)`)
           return
         }
 
         const proc = await imageApi.processImageFile(file)
+        if (ext === 'mp4' || ext === 'webm') {
+          toAttach.push({ type: 'video', url: proc.content })
+          continue
+        }
+
         const resized = await resizeImage(proc, { type: 'fit', max: 768 })
         debug('resize')(
           'Orig: %sx%s, New: %sx%s',
@@ -377,7 +382,7 @@ const InputBar: Component<{
           resized.w,
           resized.h
         )
-        toAttach.push({ type: 'image', image: resized.content })
+        toAttach.push({ type: 'image', url: resized.content })
       }
 
       msgStore.addAttachment(props.chat._id, toAttach)
@@ -673,7 +678,7 @@ const InputBar: Component<{
                 fieldName="imageCaption"
                 parentClass="hidden"
                 onUpdate={onFile}
-                accept="image/jpg,image/png,image/jpeg,image/webp"
+                accept="image/jpg,image/png,image/jpeg,image/webp,video/mp4,video/webm,image/webp"
                 multiple
               />
               <LabelButton for="imageCaption" schema="secondary" class="w-full" alignLeft>

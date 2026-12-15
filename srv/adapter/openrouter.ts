@@ -9,7 +9,7 @@ import { streamGenerator } from '/common/requests/stream'
 import { getJsonSchemaPayload } from '/common/guidance/json-schema'
 import { getStoppingStrings } from '/common/requests/payloads'
 import { modelNeedsUserRoleLast } from './chat-completion'
-import { stripImageContent } from '/common/template-messages'
+import { stripMediaContent } from '/common/template-messages'
 import { adjustMessageFormatting } from './util'
 
 const baseUrl = 'https://openrouter.ai/api/v1'
@@ -90,7 +90,7 @@ export const handleOpenRouter: ModelAdapter = async function* (opts) {
 
   yield {
     prompt: payload.messages
-      ? JSON.stringify(stripImageContent(payload.messages), null, 2)
+      ? JSON.stringify(stripMediaContent(payload.messages), null, 2)
       : payload.prompt,
   }
 

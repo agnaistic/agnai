@@ -5,7 +5,6 @@ import { defaultPresets, isDefaultPreset } from '../../../common/default-preset'
 import { AppSchema } from '../../../common/types/schema'
 import Button from '../Button'
 import { presetStore } from '../../store'
-import { getPresetOptions } from '../adapter'
 import ServiceWarning from '/web/shared/ServiceWarning'
 import { PresetSelect } from '/web/shared/PresetSelect'
 import { TitleCard } from '/web/shared/Card'
@@ -34,10 +33,6 @@ export const ModeGenSettings: Component<{
   }))
 
   const [clicked, setClicked] = createSignal(false)
-
-  const presetOptions = createMemo(() =>
-    getPresetOptions(state.presets, { builtin: true, base: true })
-  )
 
   const presets = createMemo(() => {
     const all: Partial<AppSchema.UserGenPreset>[] = state.presets
@@ -165,7 +160,6 @@ export const ModeGenSettings: Component<{
     <div class="text-sm">
       <div class="flex flex-col gap-4">
         <PresetSelect
-          options={presetOptions()}
           selected={selected()}
           setPresetId={(val) => {
             setSelected(val)

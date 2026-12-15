@@ -136,7 +136,7 @@ export const PresetProvider: Component<{
 
   return (
     <>
-      <div class="flex items-end gap-1">
+      <div class="flex max-w-full items-end gap-1">
         <CustomSelect
           modalTitle="Select Provider"
           size="sm"
@@ -170,7 +170,7 @@ export const PresetProvider: Component<{
               </Show>
             </>
           }
-          buttonClass="break-all"
+          buttonClass="truncate"
           buttonLabel={label()}
           options={services()}
           actions={[

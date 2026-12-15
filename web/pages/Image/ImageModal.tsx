@@ -1,5 +1,16 @@
 import './images.scss'
-import { Component, For, JSX, Show, createEffect, createMemo, on, onMount } from 'solid-js'
+import {
+  Component,
+  For,
+  JSX,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  on,
+  onMount,
+} from 'solid-js'
 import Modal from '../../shared/Modal'
 import {
   ConfirmAction,
@@ -58,6 +69,7 @@ export const ImageModal: Component = () => {
 
       <Show when={state.showImage?.src.type === 'url'}>
         <ImageUrlModal
+          type={state.showImage?.src.ext}
           url={state.showImage?.src.type === 'url' ? state.showImage?.src.id! : ''}
           close={() => imageStore.clearImage()}
           actions={state.showImage?.options!}
@@ -69,6 +81,7 @@ export const ImageModal: Component = () => {
 }
 
 const ImageUrlModal: Component<{
+  type?: 'video' | 'image'
   url: string
   close: () => void
   actions: ImageButton[]
@@ -107,9 +120,16 @@ const ImageUrlModal: Component<{
         </>
       }
     >
-      <div class="flex justify-center p-4">
-        <img class="rounded-md" src={getAssetUrl(props.url)} />
-      </div>
+      <Switch>
+        <Match when={props.type === 'video'}>
+          <video src={props.url} controls playsinline preload="auto" class="rounded-md" />
+        </Match>
+        <Match when>
+          <div class="flex justify-center p-4">
+            <img class="rounded-md" src={getAssetUrl(props.url)} />
+          </div>
+        </Match>
+      </Switch>
     </Modal>
   )
 }
@@ -189,7 +209,7 @@ const ImageCollectionModal: Component<{}> = (props) => {
       btns.push({
         text: 'To Unsent',
         schema: 'primary',
-        onClick: () => msgStore.addAttachment(chatId, [{ type: 'image', image: reel.state.image }]),
+        onClick: () => msgStore.addAttachment(chatId, [{ type: 'image', url: reel.state.image }]),
       })
     }
 
@@ -198,9 +218,7 @@ const ImageCollectionModal: Component<{}> = (props) => {
         text: 'To Current',
         schema: 'primary',
         onClick: () =>
-          msgStore.addAttachment(store.src?.messageId!, [
-            { type: 'image', image: reel.state.image },
-          ]),
+          msgStore.addAttachment(store.src?.messageId!, [{ type: 'image', url: reel.state.image }]),
       })
     }
 
@@ -433,7 +451,11 @@ const PromptSettings: Component<{
   generate: () => void
 }> = (props) => {
   const persist = promptStore((s) => ({ imageHint: s.imageHint }))
-  const msgs = msgStore((s) => ({ message: s.graph.tree[props.messageId || ''] }))
+  const msgs = msgStore((s) => ({ graph: s.graph }))
+
+  const message = createMemo(() =>
+    props.messageId ? msgs.graph.tree[props.messageId]?.msg : undefined
+  )
 
   const imgs = imageStore((s) => ({
     prompt: s.captionWaiting,
@@ -471,16 +493,16 @@ const PromptSettings: Component<{
 
   const canSave = createMemo(() => {
     if (!props.messageId) return false
-    if (!msgs.message) return false
+    if (!message()) return false
     if (!fullImagePrompt().trim()) return true
 
-    if (msgs.message.msg.imagePrompt?.trim() === fullImagePrompt().trim()) return false
+    if (message()?.imagePrompt?.trim() === props.state.prompt.trim()) return false
     return true
   })
 
   onMount(() => {
-    if (!props.messageId) return
-    promptStore.loadImageHint(msgs.message.msg.chatId)
+    if (!message()) return
+    promptStore.loadImageHint(message()!.chatId)
   })
 
   return (
@@ -494,7 +516,7 @@ const PromptSettings: Component<{
             maxRows={3}
             onChange={(ev) =>
               promptStore.imageHint({
-                chatId: msgs.message.msg.chatId,
+                chatId: message()?.chatId || '',
                 text: ev.currentTarget.value,
               })
             }

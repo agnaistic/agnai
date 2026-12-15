@@ -7,7 +7,7 @@ import { StructureEntities } from '/common/guidance/json-schema'
 import { PresetConnection } from '/common/providers'
 import { Memory, TokenCounter } from '/common/types'
 
-export type MsgAttachment = { type: 'image'; image: string }
+export type MsgAttachment = { type: 'image'; url: string } | { type: 'video'; url: string }
 export type RequestAttachments = { [messageId: string]: MsgAttachment[] }
 export type HistoryLine = {
   _id: string

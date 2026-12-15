@@ -28,7 +28,7 @@ import { getServerConfiguration } from '../db/admin'
 import { handleGemini } from './gemini'
 import { getPresetConnection, PresetConnection } from '/common/providers'
 import { getServicePayload } from './payloads'
-import { stripImageContent } from '/common/template-messages'
+import { stripMediaContent } from '/common/template-messages'
 
 export type SubscriptionPreset = Awaited<NonNullable<ReturnType<typeof getSubscriptionPreset>>>
 
@@ -69,6 +69,26 @@ export async function getSubscriptionPreset(
     }
   }
 
+  if (preset?.maintenance?.enabled) {
+    const reason = preset.maintenance.reason ? `: ${preset.maintenance.reason}` : ''
+    warning = `Model is in maintenance model${reason}`
+
+    /**
+     * If a fallback is configured, warn the user and use the fallback model.
+     * Otherwise treat it as an error
+     */
+    if (preset.maintenance.fallback) {
+      const fb = await store.subs.getSubscription(preset.maintenance.fallback)
+      if (!fb || fb?.maintenance?.enabled) {
+        error = warning
+        warning = ''
+      } else {
+        warning += `. Using a fallback model.`
+        preset = fb
+      }
+    }
+  }
+
   return { level, preset, error, warning, tier: tier?.tier }
 }
 
@@ -91,16 +111,6 @@ export const handleAgnaistic: ModelAdapter = async function* (opts) {
 
   if (opts.subscription.warning) {
     yield { warning: opts.subscription.warning }
-  }
-
-  if (opts.subscription.preset.maintenance?.enabled) {
-    const reason = opts.subscription.preset.maintenance.reason
-    if (!reason) {
-      yield { error: `Model currently unavailable` }
-    }
-
-    yield { error: `Model currently unavailable: ${reason}` }
-    return
   }
 
   const level = opts.user.admin ? 99999 : opts.subscription.level ?? -1
@@ -284,7 +294,7 @@ export const handleAgnaistic: ModelAdapter = async function* (opts) {
 
   body.api_key = key
 
-  const stripped = body.messages?.length ? stripImageContent(body.messages) : null
+  const stripped = body.messages?.length ? stripMediaContent(body.messages) : null
 
   yield { prompt: stripped || prompt }
 

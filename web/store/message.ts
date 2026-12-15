@@ -177,7 +177,7 @@ export const msgStore = createStore<MsgState>(
         if (!existing) return true
 
         for (const exist of existing) {
-          if (exist.image === attach.image) return false
+          if (exist.url === attach.url) return false
         }
 
         return true

@@ -25,12 +25,17 @@ export function adjustMessageFormatting(conn: PresetConnection, messages: Comple
         continue
       }
 
-      if (item.type !== 'image_url') {
-        content.push(item)
+      if (item.type === 'image_url') {
+        content.push({ type: 'image_url', image_url: item.image_url?.url })
         continue
       }
 
-      content.push({ type: 'image_url', image_url: item.image_url?.url })
+      if (item.type === 'video_url') {
+        content.push({ type: 'video_url', video_url: item.video_url?.url })
+        continue
+      }
+
+      content.push(item)
       continue
     }
 

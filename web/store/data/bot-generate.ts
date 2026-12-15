@@ -32,7 +32,7 @@ import * as nodeStream from 'stream'
 import { genApi } from './inference'
 import { localEmit } from '../socket'
 import { getProviderConnection } from '/common/providers'
-import { stripImageContent, toChatMessages } from '/common/template-messages'
+import { stripMediaContent, toChatMessages } from '/common/template-messages'
 import { msgsApi } from './messages'
 import { getProvider } from '../preset-context'
 import { getLocalPayload, getStoppingStrings } from '/common/requests/payloads'
@@ -208,7 +208,7 @@ async function streamResponse(opts: StreamOpts) {
   localEmit({
     type: 'service-prompt',
     id: messageId,
-    prompt: JSON.stringify(stripImageContent(messages), null, 2),
+    prompt: JSON.stringify(stripMediaContent(messages), null, 2),
   })
 
   await genApi.inferenceStream(
