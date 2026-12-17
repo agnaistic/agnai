@@ -502,6 +502,7 @@ const ArliModels: Selector = (props) => {
         modalTitle="Select a Model"
         options={options()}
         search={search}
+        forceButton
         header={
           <Select
             items={classes()}
@@ -865,6 +866,7 @@ const FeatherlessModels: Selector = (props) => {
           console.log(`Model: ${opt.value}`)
         }}
         buttonLabel={label()}
+        forceButton
         selected={
           props.state.providerModels?.[props.state.providerId || 'na'] ||
           props.state.featherlessModel
@@ -1140,6 +1142,8 @@ function flaiContext(model: FLModel, classes: Record<string, { ctx: number }>) {
 
 function flaiParameters(model: FLModel) {
   if (model.parameters) return model.parameters
+  if (!model.model_class) return
+
   const parts = model.model_class.split('-')
   const end = parts.slice(-1)[0]
   const index = end.lastIndexOf('b')

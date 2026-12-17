@@ -174,6 +174,8 @@ export const PresetSelect: Component<{
 
             <Show when={props.editable || props.onEdit}>
               <Button
+                schema="hollow"
+                class="h-[36px]"
                 onClick={() => {
                   if (props.onEdit) {
                     props.onEdit()
@@ -187,7 +189,7 @@ export const PresetSelect: Component<{
                 }}
                 disabled={!props.selected}
               >
-                <PencilIcon size={20} />
+                <PencilIcon size={16} />
               </Button>
             </Show>
 

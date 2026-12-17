@@ -228,9 +228,9 @@ export const BooksTab: Component = (props) => {
               >
                 <Download />
               </a>
-              <div class="icon-button" onClick={() => setDeleting(book)}>
+              <button class="icon-button" onClick={() => setDeleting(book)}>
                 <Trash />
-              </div>
+              </button>
             </div>
           )}
         </For>
