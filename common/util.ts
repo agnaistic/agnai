@@ -77,14 +77,27 @@ export function randomElement<T>(elems: T[]) {
 export function parseEvent(msg: string) {
   const event: any = {}
   for (const line of msg.split(/\r?\n/)) {
-    const pos = line.indexOf(':')
-    if (pos === -1) {
+    // Lines starting with a colon are comments, e.g. keep-alive pings
+    if (line.startsWith(':')) {
       continue
     }
 
-    const prop = line.slice(0, pos)
-    const value = line.slice(pos + 1).trim()
-    event[prop] = prop === 'data' ? value.trimStart() : value.trim()
+    const pos = line.indexOf(':')
+    const prop = pos === -1 ? line : line.slice(0, pos)
+    let value = pos === -1 ? '' : line.slice(pos + 1)
+    // Per the SSE spec, remove a single leading space from the value
+    if (value.startsWith(' ')) {
+      value = value.slice(1)
+    }
+
+    if (prop === 'data') {
+      // An event can carry its payload over several data lines, which
+      // are joined with newlines. Overwriting here would drop all but
+      // the last line and corrupt multi-line JSON payloads.
+      event.data = event.data === undefined ? value : `${event.data}\n${value}`
+    } else if (prop) {
+      event[prop] = value.trim()
+    }
   }
 
   return event
