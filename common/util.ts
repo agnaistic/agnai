@@ -14,21 +14,16 @@ export function stopResponse(opts: { text: string; author: string; stops: string
   }
 
   let index = -1
-  let trimmed = opts.stops.reduce((prev, endToken) => {
+  for (const endToken of opts.stops) {
+    if (!endToken) continue
+
     const idx = generated.indexOf(endToken)
-
-    if (idx === -1) return prev
-
-    const text = generated.slice(0, idx)
-    if (index === -1 || idx < index) {
+    if (idx !== -1 && (index === -1 || idx < index)) {
       index = idx
-      return text
     }
+  }
 
-    return prev
-  }, '')
-
-  return trimmed || generated
+  return index === -1 ? generated : generated.slice(0, index)
 }
 
 export function uniqueBy<T>(list: T[], key: keyof T) {
