@@ -3,7 +3,7 @@ import { expect } from 'chai'
 
 describe('stopResponse', () => {
   it('returns an empty string when a stop sequence is at the very start', () => {
-    const result = stopResponse({ text: '\nUser: hello', author: 'Bot', stops: ['\nUser:'] })
+    const result = stopResponse({ text: 'User: hello', author: 'Bot', stops: ['User:'] })
     expect(result).to.eq('')
   })
 
