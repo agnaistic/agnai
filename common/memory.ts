@@ -178,6 +178,7 @@ async function findMatchWithLowestAge(
 
 function findFirstMatchingLineNumber(keyword: string, history: string[]) {
   const searchPattern = createRegexForKeyword(keyword)
+  if (!searchPattern) return
 
   let lineNumber = 0
   for (const line of history) {
@@ -192,6 +193,10 @@ function createRegexForKeyword(keyword: string) {
     .replace(/[\\^$+.()|[\]{}_]/g, '') // escape all special chars except * and ?
     .replace(/\*/g, '\\w*') // enable searching by *
     .replace(/\?/g, '\\w') // enable searching by ?
+
+  // A blank keyword (e.g. from a trailing comma in the editor) would build
+  // an empty pattern that matches every line, so it can never trigger.
+  if (!pattern) return
 
   return new RegExp(`\\b(${pattern})\\b`, 'giu')
 }
