@@ -15,6 +15,7 @@ export function stopResponse(opts: { text: string; author: string; stops: string
 
   let index = -1
   let trimmed = opts.stops.reduce((prev, endToken) => {
+    if (!endToken) return prev
     const idx = generated.indexOf(endToken)
 
     if (idx === -1) return prev
@@ -28,7 +29,7 @@ export function stopResponse(opts: { text: string; author: string; stops: string
     return prev
   }, '')
 
-  return trimmed || generated
+  return index === -1 ? generated : trimmed
 }
 
 export function uniqueBy<T>(list: T[], key: keyof T) {
