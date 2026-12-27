@@ -57,12 +57,15 @@ export const removeCharacter = handle(async ({ params, userId }, _) => {
 
   const members = await store.chats.getActiveMembers(chatId)
 
+  chat.characters[charId] = false
+
   sendMany(members.concat(chat.userId), {
     type: 'chat-character-removed',
     chatId,
     characterId: charId,
   })
-  return { success: true }
+
+  return { success: true, chat }
 })
 
 export const upsertTempCharacter = handle(async ({ body, params, userId }) => {

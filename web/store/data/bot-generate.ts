@@ -926,7 +926,7 @@ export type GenerateProps = {
 }
 
 async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
-  const entities = getPromptEntities('messageId' in opts ? { messageId: opts.messageId } : {})
+  const entities = getPromptEntities(opts)
 
   const json = entities.messages.reduce<Record<string, any>>(
     (prev, curr) => Object.assign(prev, curr.json?.values || {}),
@@ -1032,10 +1032,8 @@ async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
 
         // Retrying an impersonated message - We'll use the "auto-reply as" or the "main character"
         if (replacing?.userId) {
-          props.replyAs = getBot(active.replyAs || active.char._id)
           props.messages = entities.messages
         } else {
-          props.replyAs = getBot(replacing.characterId || active.char._id)
           props.replacing = replacing
           props.messages = entities.messages.slice(0, index)
           const replaceParent = entities.messages[index - 1]
@@ -1043,18 +1041,15 @@ async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
         }
       } else if (!lastMsg && secondLastMsg.characterId) {
         // Case: Replacing the first message (i.e. the greeting)
-        props.replyAs = getBot(active.replyAs || active.char._id)
         props.replacing = secondLastMsg
       } else if (lastMsg?.characterId && !lastMsg.userId) {
         // Case: When the user clicked on their own message. Probably after deleting a bot response
         props.retry = secondLastMsg
         props.replacing = lastMsg
-        props.replyAs = getBot(lastMsg.characterId)
         props.messages = entities.messages.slice(0, -1)
       } else {
         // Case: Clicked on a bot response to regenerate
         props.retry = lastMsg
-        props.replyAs = getBot(active.replyAs || active.char._id)
       }
 
       break
@@ -1063,7 +1058,6 @@ async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
     case 'continue': {
       if (!lastCharMsg?.characterId) throw new Error(`Cannot continue user message`)
       props.continuing = lastMsg
-      props.replyAs = getBot(lastCharMsg?.characterId)
       props.continue = lastCharMsg.msg
       if (opts.retry) {
         const msgState = getStore('messages').getState()
@@ -1088,14 +1082,6 @@ async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
 
       if (!entities.autoReplyAs) throw new Error(`No character selected to reply with`)
       props.impersonate = entities.impersonating
-      props.replyAs = getBot(entities.autoReplyAs)
-      // props.messages.push(
-      //   emptyMsg(entities.chat, {
-      //     msg: opts.text,
-      //     userId: entities.user._id,
-      //     characterId: entities.impersonating?._id,
-      //   })
-      // )
       break
     }
 
@@ -1104,7 +1090,6 @@ async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
     }
 
     case 'request': {
-      props.replyAs = getBot(opts.characterId)
       break
     }
 
@@ -1114,7 +1099,6 @@ async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
       const assistantId = entities.impersonating._id // To be viewed as: reply as, main character
       // const userId = entities.char._id // To be viewed as: impersonating
 
-      props.replyAs = getBot(assistantId)
       entities.autoReplyAs = assistantId
       props.impersonate = getBot(assistantId)
       entities.impersonating = getBot(assistantId)

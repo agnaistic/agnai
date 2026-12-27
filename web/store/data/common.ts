@@ -3,13 +3,15 @@ import { toastStore } from '../toasts'
 import { ModelFormat, replaceTags } from '/common/presets/templates'
 import { AppSchema } from '/common/types'
 import { deepClone, findOne, getSubscriptionModelLimits, trimSentence } from '/common/util'
-import { getBotsForChat, getChatPreset } from '/web/pages/Chat/util'
+import { getActiveBots, getBotsForChat, getChatPreset } from '/web/pages/Chat/util'
 import { getUserPreset } from '/web/shared/adapter'
 import { getPresetConnection } from '/common/providers'
 import { ChatMessageExt } from '../message'
 import { MsgAttachment } from '/srv/adapter/type'
-import { simplifyPreset } from '/common/prompt'
+import { isMessageVisible, simplifyPreset } from '/common/prompt'
 import { resolveChatPath } from '/common/chat'
+import { GenerateOpts } from './bot-generate'
+import { isLoggedIn } from '../api'
 
 export type PromptEntities = NonNullable<Awaited<ReturnType<typeof getAuthedPromptEntities>>> & {
   lastMessage?: { msg: string; date: string; id: string; parent?: string }
@@ -69,7 +71,11 @@ export function getImagePromptEntities(messageId?: string) {
   return { entities, summary, preset: preset || entities.settings, imgPreset }
 }
 
-export function getPromptEntities(opts?: { messageId?: string }): PromptEntities {
+export function getPromptEntities(opts?: {
+  messageId?: string
+  characterId?: string
+  kind?: GenerateOpts['kind']
+}): PromptEntities {
   const promptState = getStore('prompt').getState()
 
   const props = {
@@ -92,11 +98,117 @@ export function getPromptEntities(opts?: { messageId?: string }): PromptEntities
     }
   }
 
-  return {
+  const finalEnts = {
     ...entities,
     props,
-    messages: entities.messages.filter((msg) => msg.ooc !== true && msg.adapter !== 'image'),
     lastMessage: getLastUserMessage(entities.messages),
+  }
+
+  const replyAs = getReplyAsCharacter(finalEnts, opts)
+
+  const messages = entities.messages.filter((msg) => {
+    if (msg.ooc) return false
+    if (msg.adapter === 'image') return false
+
+    const visible = isMessageVisible(entities.chat, msg, replyAs?._id || entities.char._id)
+    return visible
+  })
+
+  return {
+    ...entities,
+    char: replyAs || entities.char,
+    props,
+    messages,
+    lastMessage: getLastUserMessage(entities.messages),
+  }
+}
+
+function getReplyAsCharacter(entities: PromptEntities, opts?: Partial<GenerateOpts>) {
+  const { details, lastChatId } = getStore('chat').getState()
+  const active = details[lastChatId]
+
+  const [secondLastMsg, lastMsg] = entities.messages.slice(-2)
+  const lastCharMsg = entities.messages.reduceRight<AppSchema.ChatMessage | void>((prev, curr) => {
+    if (prev) return prev
+    if (curr.characterId) return curr
+  }, undefined)
+
+  const getBot = (id: string) => {
+    if (!isLoggedIn() && !id?.startsWith('temp-')) {
+      const { characters } = getStore('character').getState()
+      const char = characters.list.find((ch) => ch._id === id)
+      if (char) return char
+    }
+
+    if (id?.startsWith('temp-')) return active.chat.tempCharacters?.[id]!
+
+    const { chatChars } = getStore('character').getState()
+    const fullChar = chatChars.map[id]
+    if (fullChar) return fullChar
+
+    return entities.chatBots.find((ch) => ch._id === id)!
+  }
+
+  switch (opts?.kind) {
+    case 'retry': {
+      if (opts.messageId) {
+        // Case: When regenerating a response that isn't last. Typically when image messages follow the last text message
+        const index = entities.messages.findIndex((msg) => msg._id === opts.messageId)
+        const replacing = entities.messages[index]
+
+        // Retrying an impersonated message - We'll use the "auto-reply as" or the "main character"
+        if (replacing?.userId) {
+          return getBot(active.replyAs || active.char._id)
+        } else {
+          return getBot(replacing.characterId || active.char._id)
+        }
+      } else if (!lastMsg && secondLastMsg.characterId) {
+        // Case: Replacing the first message (i.e. the greeting)
+        return getBot(active.replyAs || active.char._id)
+      } else if (lastMsg?.characterId && !lastMsg.userId) {
+        return getBot(lastMsg.characterId)
+      } else {
+        // Case: Clicked on a bot response to regenerate
+        return getBot(active.replyAs || active.char._id)
+      }
+
+      break
+    }
+
+    case 'continue': {
+      if (!lastCharMsg?.characterId) throw new Error(`Cannot continue user message`)
+      return getBot(lastCharMsg?.characterId)
+    }
+
+    case 'send':
+    case 'send-event:world':
+    case 'send-event:character':
+    case 'send-event:hidden': {
+      // If the chat is a single-user chat, it is always in 'auto-reply' mode
+      // Ensure the autoReplyAs parameter is set for single-bot chats
+      const isMulti = getActiveBots(active.chat, entities.characters).length > 1
+      if (!isMulti) entities.autoReplyAs = entities.char._id
+
+      if (!entities.autoReplyAs) throw new Error(`No character selected to reply with`)
+      return getBot(entities.autoReplyAs)
+    }
+
+    case 'summary': {
+      break
+    }
+
+    case 'request': {
+      return getBot(opts.characterId!)
+    }
+
+    case 'self': {
+      if (!entities.impersonating) break
+      // We need to switch the user/assistant roles around for the main character and the user
+      const assistantId = entities.impersonating._id // To be viewed as: reply as, main character
+      // const userId = entities.char._id // To be viewed as: impersonating
+
+      return getBot(assistantId)
+    }
   }
 }
 
@@ -125,58 +237,6 @@ export function replaceUniversalTags(prompt: string, format?: ModelFormat) {
 
   return replaceTags(prompt, format)
 }
-
-// async function getGuestEntities() {
-//   const { details, lastChatId } = getStore('chat').getState()
-//   const active = details[lastChatId]
-
-//   if (!active) return
-//   const { msgs, messageHistory, attachments } = getStore('messages').getState()
-
-//   const chat = active.chat
-//   const char = active.char
-
-//   if (!chat || !char) return
-
-//   const book = chat?.memoryId
-//     ? await loadItem('memory').then((res) => res.find((mem) => mem._id === chat.memoryId))
-//     : undefined
-
-//   const allScenarios = await loadItem('scenario')
-//   const profile = await loadItem('profile')
-//   const user = await loadItem('config')
-//   const settings = await getGuestPreset(user, chat)
-//   const scenarios = allScenarios?.filter(
-//     (s) => chat.scenarioIds && chat.scenarioIds.includes(s._id)
-//   )
-
-//   const { impersonating, chatChars } = getStore('character').getState()
-
-//   const characters = getBotsForChat(chat, char, chatChars.map)
-//   const conn = getPresetConnection(settings, user.providers)
-//   const messages = trimMessages(user, messageHistory.concat(msgs))
-
-//   const sub = getPresetSubscription(conn.preset)
-//   const simple = simplifyPreset(user, conn.preset, sub?.preset)
-
-//   return {
-//     chat,
-//     char,
-//     user,
-//     profile,
-//     book,
-//     messages,
-//     settings: simple,
-//     members: [profile] as AppSchema.Profile[],
-//     chatBots: chatChars.list,
-//     autoReplyAs: active.replyAs,
-//     characters,
-//     impersonating,
-//     scenarios,
-//     attachments: getChatAttachments(chat._id, messages, attachments),
-//     conn,
-//   }
-// }
 
 function trimMessages(user: AppSchema.User, messages: ChatMessageExt[]) {
   if (!user.ui?.trimSentences) return messages

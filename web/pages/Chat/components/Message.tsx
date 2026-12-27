@@ -893,13 +893,8 @@ const MessageOptions: Component<{
         label: 'Gen Image',
         show: true,
         outer: props.ui.msgOptsInline['gen-image'],
-        onClick: (msg) =>
-          imageStore.createImage({
-            sourceMsgId: msg._id,
-            onImage: () => {
-              imageStore.showMessageImages({ id: msg._id, position: Infinity })
-            },
-          }),
+        onClick: (msg) => imageStore.showMessageImages({ id: msg._id, position: Infinity }),
+
         icon: ImagePlus,
         class: '',
       },

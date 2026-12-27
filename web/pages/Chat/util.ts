@@ -18,15 +18,19 @@ export function useParticipantList(forChat?: boolean) {
     memberIds: s.memberIds,
   }))
 
-  const charMembers = createMemo<AppSchema.Character[]>(() => {
+  const charMembers = createMemo(() => {
     const active = getActiveBots(
       state.active?.chat!,
       chars.characters.map,
       state.active?.chat.tempCharacters || {}
     )
 
-    const needsImpersonate =
-      chars.impersonating && active.every((a) => a._id !== chars.impersonating?._id)
+    const inactive: AppSchema.Character[] = []
+
+    const needsImpersonate = chars.impersonating
+      ? active.every((a) => a._id !== chars.impersonating?._id)
+      : null
+
     if (needsImpersonate) {
       active.unshift(chars.impersonating!)
     }
@@ -40,13 +44,17 @@ export function useParticipantList(forChat?: boolean) {
 
       const char = chars.characters.map[msg.characterId]
       if (!char) continue
-      active.push(char)
+      if (state.active.chat?.characters?.[char._id] === false) {
+        inactive.push(char)
+      } else {
+        active.push(char)
+      }
       ids.add(char._id)
     }
 
     active.sort((left, right) => left.name.localeCompare(right.name))
 
-    return active
+    return { active, inactive }
   })
 
   const temps = createMemo(() => {
@@ -72,7 +80,9 @@ export function useParticipantList(forChat?: boolean) {
   const lists = createMemo(() => {
     const temp = temps()
     const map = {
-      chars: charMembers(),
+      chars: charMembers().active,
+      inactive: charMembers().inactive,
+
       users: users(),
 
       tempsActive: temp.active,

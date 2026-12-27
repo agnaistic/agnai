@@ -341,10 +341,13 @@ const OpenRouterModels: Selector = (props) => {
     }
 
     return (
-      <span title={`${match.model.id}, ${(match.model.id || '...').toLowerCase()}`}>
+      <div
+        class="max-w-full truncate"
+        title={`${match.model.id}, ${(match.model.id || '...').toLowerCase()}`}
+      >
         {match.model.id}
         <span class="text-500 ml-1 text-xs">{Math.round(match.model.context_length / 1024)}K</span>
-      </span>
+      </div>
     )
   })
 
@@ -352,9 +355,14 @@ const OpenRouterModels: Selector = (props) => {
 
   onMount(() => {
     sub.on('open', () => {
+      setCustomId(
+        props.state.providerModels?.[props.state.providerId || 'na'] ||
+          props.state.openRouterModel?.id ||
+          ''
+      )
+
       const list = openRouterModels()
       if (list.length > 1) return
-
       props.setters.refreshModels()
     })
   })
@@ -405,9 +413,11 @@ const OpenRouterModels: Selector = (props) => {
           const model = openRouterModels().find((m) => m.value === ev.value)
           if (model) {
             setProviderModel(props, model?.model.id, { openRouterModel: model.model })
+            setCustomId(model.model.id)
           }
         }}
         forceButton
+        buttonClass="max-w-full truncate"
         buttonLabel={label()}
         preoptions={ManualModel}
         footer={<SelectorFooter state={props.state} setters={props.setters} />}
