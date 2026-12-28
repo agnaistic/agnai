@@ -157,6 +157,7 @@ export async function deleteUserPresetKey(presetId: string) {
 
 async function getLocalModelList(opts: {
   url: string
+  modelsUrl?: string
   key?: string
 }): Promise<{ models: string[]; data?: any[] }> {
   try {
@@ -167,7 +168,8 @@ async function getLocalModelList(opts: {
       headers['x-api-key'] = opts.key
     }
 
-    const res = await fetch(joinUrl(opts.url, '/models'), { headers }).then((res) => res.json())
+    const modelsUrl = opts.modelsUrl || joinUrl(opts.url, '/models')
+    const res = await fetch(modelsUrl, { headers }).then((res) => res.json())
 
     const list = Array.isArray(res.data) ? res.data : Array.isArray(res) ? res : []
     const models: string[] = []
@@ -243,7 +245,11 @@ async function getModelListByPreset(preset: Partial<AppSchema.UserGenPreset>, fo
 
     const useLocal = detail.category === 'self' || provider.provider === 'known-openrouter'
 
-    const result = useLocal
+    const modelsUrl = detail.detail?.modelsUrl
+
+    const result = modelsUrl
+      ? await getLocalModelList({ url, modelsUrl })
+      : useLocal
       ? await getLocalModelList({ url, key: provider.userKey || provider.key })
       : await getPresetModelList({
           id: preset._id || '',

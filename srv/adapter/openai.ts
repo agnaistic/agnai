@@ -393,6 +393,14 @@ function applyReasoningPayload(opts: AdapterProps, body: any) {
       delete body.reasoning
       return
     }
+
+    case 'known-trustedrouter': {
+      // The OpenAI `reasoning_effort` field, which has no equivalent for a 'custom' token budget
+      if (opts.gen.reasoning?.enabled && opts.gen.reasoning.effort !== 'custom') {
+        body.reasoning_effort = opts.gen.reasoning.effort || 'low'
+      }
+      return
+    }
   }
 
   if (!opts.gen.reasoning?.enabled) return
