@@ -98,25 +98,16 @@ export function getPromptEntities(opts?: {
     }
   }
 
-  const finalEnts = {
-    ...entities,
-    props,
-    lastMessage: getLastUserMessage(entities.messages),
-  }
-
-  const replyAs = getReplyAsCharacter(finalEnts, opts)
-
   const messages = entities.messages.filter((msg) => {
     if (msg.ooc) return false
     if (msg.adapter === 'image') return false
 
-    const visible = isMessageVisible(entities.chat, msg, replyAs?._id || entities.char._id)
+    const visible = isMessageVisible(entities.chat, msg, entities.replyAs?._id || entities.char._id)
     return visible
   })
 
   return {
     ...entities,
-    char: replyAs || entities.char,
     props,
     messages,
     lastMessage: getLastUserMessage(entities.messages),
@@ -293,7 +284,7 @@ function getAuthedPromptEntities(opts?: { messageId?: string }) {
   const sub = getPresetSubscription(conn.preset)
   const simple = simplifyPreset(user, conn.preset, sub?.preset)
 
-  return {
+  const entities = {
     chat,
     char: tryReplaceCharacter(chatChars.map, char)!,
     user,
@@ -315,7 +306,13 @@ function getAuthedPromptEntities(opts?: { messageId?: string }) {
       summary: presets.summary,
       chargen: presets.chargen,
     },
+    props: {},
+    replyAs: undefined as AppSchema.Character | undefined,
   }
+
+  entities.replyAs = getReplyAsCharacter(entities, opts)
+
+  return entities
 }
 
 function tryReplaceCharacter(

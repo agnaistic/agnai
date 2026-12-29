@@ -954,7 +954,7 @@ async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
       char: entities.char,
       characters: entities.characters,
       impersonate: entities.impersonating,
-      replyAs: entities.char,
+      replyAs: entities.replyAs,
       members: entities.members,
       sender: entities.profile,
     },
@@ -972,7 +972,7 @@ async function getGenerateProps(opts: GenerateOpts, active: ChatDetail) {
 
   const props: GenerateProps = {
     entities,
-    replyAs: entities.char,
+    replyAs: entities.replyAs || entities.char,
     messages: entities.messages,
     impersonate: entities.impersonating,
     parent: getMessageParent(opts.kind, entities.messages),

@@ -44,7 +44,7 @@ export function useParticipantList(forChat?: boolean) {
 
       const char = chars.characters.map[msg.characterId]
       if (!char) continue
-      if (state.active.chat?.characters?.[char._id] === false) {
+      if (state.active?.chat?.characters?.[char._id] === false) {
         inactive.push(char)
       } else {
         active.push(char)
