@@ -393,6 +393,15 @@ function applyReasoningPayload(opts: AdapterProps, body: any) {
       delete body.reasoning
       return
     }
+
+    case 'known-featherless': {
+      body.chat_template_kwargs = {
+        enable_thinking: opts.gen.reasoning?.enabled ? true : false,
+        thinking_budget: opts.gen.reasoning?.maxTokens,
+      }
+      delete body.reasoning
+      return
+    }
   }
 
   if (!opts.gen.reasoning?.enabled) return

@@ -80,7 +80,7 @@ export async function createChatMessage(creating: NewMessage, ephemeral?: boolea
     return doc
   } catch (ex) {
     const existing = await db('chat-message').findOne({ _id: id })
-    if (!existing) {
+    if (!existing || existing.msg !== doc.msg || existing.parent !== doc.parent) {
       throw new StatusError(`Failed to write message to database`, 500)
     }
 

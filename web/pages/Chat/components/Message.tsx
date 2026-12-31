@@ -1335,14 +1335,21 @@ function getMessageContent(
     }
   }
 
-  const { thoughts, content } = extractReasoning(msg.msg, {
+  let { thoughts, content } = extractReasoning(msg.msg, {
     tags: preset?.reasoning,
     display: ctx.ui.displayReasoning,
   })
 
   let message = removeAssistantName(ctx, msg, content)
 
-  if (props.last && props.swipe) message = props.swipe
+  if (props.last && props.swipe) {
+    const swipeContent = extractReasoning(props.swipe, {
+      tags: preset?.reasoning,
+      display: ctx.ui.displayReasoning,
+    })
+    message = swipeContent.content
+    thoughts = swipeContent.thoughts
+  }
   if (msg.event && !props.showHiddenEvents) {
     message = message.replace(/\(OOC:.+\)/, '')
   }

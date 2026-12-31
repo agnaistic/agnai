@@ -24,7 +24,6 @@ export const msgsApi = {
   swapMessage,
   editMessage,
   editMessageProps,
-  getMessages,
   deleteMessages,
   getActiveTemplateParts,
 }
@@ -66,6 +65,7 @@ export async function createMessage(opts: {
   json?: any
 
   dryrun?: boolean
+  testId?: string
 }) {
   const props = getPromptEntities()
   const messageId = opts.messageId || v4()
@@ -105,7 +105,7 @@ export async function createMessage(opts: {
         ooc: opts.ooc,
         parent: opts.parent,
         bot: opts.bot,
-        messageId,
+        messageId: opts.testId || messageId,
         meta: opts.meta,
         json: opts.json,
       })
@@ -182,16 +182,6 @@ export async function editMessageProps(
   await localApi.saveMessages(msg.chatId, next)
   localEmit({ type: 'message-edited', chatId: msg.chatId, messageId: msg._id, ...update })
   return localApi.result({ success: true })
-}
-
-export async function getMessages(chatId: string, before: string) {
-  // Guest users already have their entire chat history
-  if (!isLoggedIn()) return localApi.result({ messages: [] })
-
-  const res = await api.get<{ messages: AppSchema.ChatMessage[] }>(`/chat/${chatId}/messages`, {
-    before,
-  })
-  return res
 }
 
 async function getActiveTemplateParts(messageId?: string) {
