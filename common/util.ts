@@ -45,6 +45,25 @@ export function uniqueBy<T>(list: T[], key: keyof T) {
   return next
 }
 
+export function applyProp<T extends {}, U extends keyof T>(
+  obj: NonNullable<T>,
+  prop: U,
+  value: NonNullable<T>[U],
+  fallback?: NonNullable<T>
+): NonNullable<T> {
+  if (!obj && !fallback) {
+    throw new Error(
+      `Unable to apply property '${
+        prop as string
+      }': Parent object missing with no fallback (Contact support)`
+    )
+  }
+
+  const next: any = obj ? { ...obj } : { ...fallback }
+  next[prop] = value
+  return next
+}
+
 // this is an edited and inverted ver of https://stackoverflow.com/a/70385497
 export function incompleteJson(data: string) {
   if (data?.startsWith('{') && !data.endsWith('}')) return true
@@ -159,10 +178,12 @@ export function exclude<T extends { _id: string }>(list: T[], ids: string[]) {
   return list.filter((item) => !set.has(item._id))
 }
 
-export function findOne<T extends { _id: string }>(id: string, list: T[]): T | void {
+export function findOne<T extends { _id: string }>(id: string, list: T[]): T | undefined {
   for (const item of list) {
     if (item._id === id) return item
   }
+
+  return
 }
 
 export function findLast<T>(list: T[], pred: (value: T) => boolean) {

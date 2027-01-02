@@ -1,26 +1,28 @@
 import './Message.css'
 import Purify from 'dompurify'
-import Check from 'lucide-solid/icons/check'
-import DownloadCloud from 'lucide-solid/icons/cloud-download'
-import Info from 'lucide-solid/icons/info'
-import PauseCircle from 'lucide-solid/icons/circle-pause'
-import Pencil from 'lucide-solid/icons/pencil'
-import RefreshCw from 'lucide-solid/icons/refresh-cw'
-import Repeat1 from 'lucide-solid/icons/repeat-1'
-import Terminal from 'lucide-solid/icons/terminal'
-import Trash from 'lucide-solid/icons/trash'
-import Delete from 'lucide-solid/icons/delete'
-import X from 'lucide-solid/icons/x'
-import Zap from 'lucide-solid/icons/zap'
-import Split from 'lucide-solid/icons/split'
-import MoreHorizontal from 'lucide-solid/icons/ellipsis'
-import ImagePlus from 'lucide-solid/icons/image-plus'
-import Eye from 'lucide-solid/icons/eye'
-import EyeOff from 'lucide-solid/icons/eye-off'
-import BracesIcon from 'lucide-solid/icons/braces'
-import ImageUpIcon from 'lucide-solid/icons/image-up'
-import ScanFaceIcon from 'lucide-solid/icons/scan-face'
-import type { LucideProps } from 'lucide-solid'
+import {
+  Check,
+  DownloadCloud,
+  Info,
+  PauseCircle,
+  Pencil,
+  RefreshCw,
+  Repeat1,
+  Terminal,
+  Trash,
+  Delete,
+  X,
+  Zap,
+  Split,
+  MoreHorizontal,
+  ImagePlus,
+  Eye,
+  EyeOff,
+  BracesIcon,
+  ImageUpIcon,
+  ScanFaceIcon,
+  LucideProps,
+} from 'lucide-solid'
 import {
   Accessor,
   Component,
@@ -68,7 +70,13 @@ import { resizeImage } from '/web/shared/image-resize'
 import { MsgAttachment } from '/srv/adapter/type'
 import { ALLOWED_TYPES } from '/web/store/data/image'
 import { MessageAttachments } from './Attachments'
-import { ComponentEventEmitter, getJsonSchema, isToday, toShortDuration } from '/web/shared/util'
+import {
+  ComponentEventEmitter,
+  getJsonSchema,
+  isToday,
+  sticky,
+  toShortDuration,
+} from '/web/shared/util'
 import { extractReasoning } from '/common/reasoning'
 import { SendFunc } from './InputBar'
 import { ContextPreset, PresetContext } from '/web/store/preset-context'
@@ -199,10 +207,9 @@ const Message: Component<MessageProps> = (props) => {
       })
 
       const json = getJsonUpdate(ctx, autoDefs?.schema, {
-        response: props.content,
         ...message.json.values,
+        response: props.content,
       })
-
       display = json?.json.response || display
     }
 
@@ -537,20 +544,12 @@ const Message: Component<MessageProps> = (props) => {
 
                 <Match when={edit()}>
                   <div class="cancel-edit-btn mr-4 flex items-center gap-4 text-sm">
-                    <button
-                      class="icon-button text-red-500"
-                      aria-label="Edit: Cancel Message"
-                      onClick={cancelEdit}
-                    >
+                    <div class="icon-button text-red-500" onClick={cancelEdit}>
                       <X size={22} />
-                    </button>
-                    <button
-                      class="confirm-edit-btn icon-button text-green-500"
-                      aria-label="Edit: Save Message"
-                      onClick={saveEdit}
-                    >
+                    </div>
+                    <div class="confirm-edit-btn icon-button text-green-500" onClick={saveEdit}>
                       <Check size={22} />
-                    </button>
+                    </div>
                   </div>
                 </Match>
 
@@ -822,6 +821,7 @@ const MessageOptions: Component<{
         onClick: () => {
           if (props.partial) return
           chatStore.forkChat(props.msg._id)
+          sticky.goToBottom()
         },
         icon: Split,
       },
@@ -847,7 +847,10 @@ const MessageOptions: Component<{
         show: !!props.canUseAttachments,
         onClick: () =>
           pageStore.openAttach(
-            { multiple: true, accept: 'image/jpg,image/png,image/jpeg' },
+            {
+              multiple: true,
+              accept: 'image/jpg,image/png,image/jpeg,image/webp/video/webm,video/mp4',
+            },
             (files) => attachImages(props.msg._id, files)
           ),
       },
@@ -861,7 +864,7 @@ const MessageOptions: Component<{
         show: !!props.canUseAttachments,
         onClick: () =>
           pageStore.openCapture((res) =>
-            msgStore.addAttachment(props.msg._id, [{ type: 'image', image: res.image }])
+            msgStore.addAttachment(props.msg._id, [{ type: 'image', url: res.image }])
           ),
       },
 
@@ -897,13 +900,8 @@ const MessageOptions: Component<{
         label: 'Gen Image',
         show: true,
         outer: props.ui.msgOptsInline['gen-image'],
-        onClick: (msg) =>
-          msgStore.createImage({
-            sourceMsgId: msg._id,
-            onImage: () => {
-              imageStore.showMessageImages({ id: msg._id, position: Infinity })
-            },
-          }),
+        onClick: (msg) => imageStore.showMessageImages({ id: msg._id, position: Infinity }),
+
         icon: ImagePlus,
         class: '',
       },
@@ -914,7 +912,7 @@ const MessageOptions: Component<{
         show: !!props.preset?.current?.json || !!props.preset?.json?.json,
         class: '',
         icon: BracesIcon,
-        onClick: () => responseStore.chatJson({ messageId: props.msg._id }),
+        onClick: () => responseStore.chatQuery({ messageId: props.msg._id, question: '' }),
         outer: props.ui.msgOptsInline['gen-json'],
         disabled: !props.preset?.current?.json && !props.preset?.json?.json,
       },
@@ -968,7 +966,7 @@ const MessageOptions: Component<{
         }}
       </For>
 
-      <button
+      <div
         class="flex items-center"
         classList={{ 'tour-message-opts': props.index === 0 }}
         onClick={() => props.showMore[1](true)}
@@ -978,7 +976,7 @@ const MessageOptions: Component<{
         }}
       >
         <MoreHorizontal class="icon-button" />
-      </button>
+      </div>
 
       <Show when={showInner()}>
         <DropMenu
@@ -1180,7 +1178,7 @@ function retryMessage(original: AppSchema.ChatMessage, split: SplitMessage) {
   if (original.adapter !== 'image') {
     responseStore.retry({ chatId: split.chatId, msgId: original._id })
   } else {
-    msgStore.createImage({ sourceMsgId: split._id })
+    imageStore.createImage({ sourceMsgId: split._id })
   }
 }
 
@@ -1344,14 +1342,21 @@ function getMessageContent(
     }
   }
 
-  const { thoughts, content } = extractReasoning(msg.msg, {
+  let { thoughts, content } = extractReasoning(msg.msg, {
     tags: preset?.reasoning,
     display: ctx.ui.displayReasoning,
   })
 
   let message = removeAssistantName(ctx, msg, content)
 
-  if (props.last && props.swipe) message = props.swipe
+  if (props.last && props.swipe) {
+    const swipeContent = extractReasoning(props.swipe, {
+      tags: preset?.reasoning,
+      display: ctx.ui.displayReasoning,
+    })
+    message = swipeContent.content
+    thoughts = swipeContent.thoughts
+  }
   if (msg.event && !props.showHiddenEvents) {
     message = message.replace(/\(OOC:.+\)/, '')
   }
@@ -1389,7 +1394,6 @@ function getMessageContent(
 
 function getJsonUpdate(ctx: ChatContext, def: AppSchema.Character['json'], json: any) {
   if (!def) return
-
   const hydration = hydrateTemplate(def, json, {
     char: ctx.char!,
     replyAs: ctx.char,
@@ -1443,10 +1447,17 @@ async function attachImages(msgId: string, files: FileInputResult[]) {
       continue
     }
 
+    const type = ext === 'mp4' || ext === 'webm' ? 'video' : 'image'
+
     const buffer = await getFileAsDataURL(file.file)
     if (!buffer) continue
-    const shrink = await resizeImage(buffer, { type: 'fit', max: 768 })
-    add.push({ type: 'image', image: shrink.content })
+
+    if (type === 'video') {
+      add.push({ type, url: buffer.content })
+    } else {
+      const shrink = await resizeImage(buffer, { type: 'fit', max: 768 })
+      add.push({ type, url: shrink.content })
+    }
   }
 
   msgStore.addAttachment(msgId, add)

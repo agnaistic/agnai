@@ -37,7 +37,7 @@ export const ImageSamplers: Component<{ ctx: ImageContext }> = (props) => {
       <InlineRangeInput
         fieldName="imageWidth"
         min={512}
-        max={128 * 12}
+        max={128 * 16}
         step={128}
         value={props.ctx.edit.preset.width ?? props.ctx.state.agnaiModel?.init.width ?? 1024}
         label="Image Width"
@@ -47,7 +47,7 @@ export const ImageSamplers: Component<{ ctx: ImageContext }> = (props) => {
       <InlineRangeInput
         fieldName="imageHeight"
         min={512}
-        max={128 * 12}
+        max={128 * 16}
         step={128}
         value={props.ctx.edit.preset.height ?? props.ctx.state.agnaiModel?.init.height ?? 1024}
         label="Image Height"

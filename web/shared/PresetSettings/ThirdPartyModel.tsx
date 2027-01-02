@@ -341,10 +341,13 @@ const OpenRouterModels: Selector = (props) => {
     }
 
     return (
-      <span title={`${match.model.id}, ${(match.model.id || '...').toLowerCase()}`}>
+      <div
+        class="max-w-full truncate"
+        title={`${match.model.id}, ${(match.model.id || '...').toLowerCase()}`}
+      >
         {match.model.id}
         <span class="text-500 ml-1 text-xs">{Math.round(match.model.context_length / 1024)}K</span>
-      </span>
+      </div>
     )
   })
 
@@ -352,9 +355,14 @@ const OpenRouterModels: Selector = (props) => {
 
   onMount(() => {
     sub.on('open', () => {
+      setCustomId(
+        props.state.providerModels?.[props.state.providerId || 'na'] ||
+          props.state.openRouterModel?.id ||
+          ''
+      )
+
       const list = openRouterModels()
       if (list.length > 1) return
-
       props.setters.refreshModels()
     })
   })
@@ -405,9 +413,11 @@ const OpenRouterModels: Selector = (props) => {
           const model = openRouterModels().find((m) => m.value === ev.value)
           if (model) {
             setProviderModel(props, model?.model.id, { openRouterModel: model.model })
+            setCustomId(model.model.id)
           }
         }}
         forceButton
+        buttonClass="max-w-full truncate"
         buttonLabel={label()}
         preoptions={ManualModel}
         footer={<SelectorFooter state={props.state} setters={props.setters} />}
@@ -502,6 +512,7 @@ const ArliModels: Selector = (props) => {
         modalTitle="Select a Model"
         options={options()}
         search={search}
+        forceButton
         header={
           <Select
             items={classes()}
@@ -865,6 +876,7 @@ const FeatherlessModels: Selector = (props) => {
           console.log(`Model: ${opt.value}`)
         }}
         buttonLabel={label()}
+        forceButton
         selected={
           props.state.providerModels?.[props.state.providerId || 'na'] ||
           props.state.featherlessModel
@@ -1140,6 +1152,8 @@ function flaiContext(model: FLModel, classes: Record<string, { ctx: number }>) {
 
 function flaiParameters(model: FLModel) {
   if (model.parameters) return model.parameters
+  if (!model.model_class) return
+
   const parts = model.model_class.split('-')
   const end = parts.slice(-1)[0]
   const index = end.lastIndexOf('b')

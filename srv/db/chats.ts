@@ -13,6 +13,22 @@ export async function getChatOnly(id: string) {
   return chat
 }
 
+export async function assertChatViewer(opts: {
+  userId: string
+  chatId: string
+  chat?: Pick<AppSchema.Chat, 'userId' | 'memberIds'>
+}) {
+  const chat = opts.chat || (await getChatOnly(opts.chatId))
+
+  if (!chat) throw new StatusError(`Chat - Not allowed`, 405)
+  if (chat.userId === opts.userId) return
+
+  const isMember = chat.memberIds?.some((id) => id === opts.userId)
+  if (isMember) return
+
+  throw new StatusError(`Chat - Not allowed`, 405)
+}
+
 export async function assertChatOwner(opts: { userId: string; chatId: string }) {
   const chat = await getChatOnly(opts.chatId)
 

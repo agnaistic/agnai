@@ -15,7 +15,6 @@ import {
   userStore,
 } from '../../store'
 import CharacterSelect from '../../shared/CharacterSelect'
-import { AutoPreset, getPresetOptions } from '../../shared/adapter'
 import { defaultPresets } from '/common/presets'
 import ServiceWarning from '/web/shared/ServiceWarning'
 import { PresetSelect } from '/web/shared/PresetSelect'
@@ -25,7 +24,6 @@ import Divider from '/web/shared/Divider'
 import PageHeader from '/web/shared/PageHeader'
 import { isLoggedIn } from '/web/store/api'
 import { AppSchema } from '/common/types'
-import { ADAPTER_LABELS } from '/common/adapters'
 import { Page } from '/web/Layout'
 import { createStore } from 'solid-js/store'
 import { isDefaultPreset } from '/common/default-preset'
@@ -108,32 +106,6 @@ const CreateChatForm: Component<{
   )
 
   const presets = presetStore((s) => s.presets)
-  const presetOptions = createMemo(() => {
-    const opts = getPresetOptions(presets, { builtin: true }).filter((pre) => pre.value !== 'chat')
-    const combined = [
-      {
-        label: 'System Built-in Preset (Horde)',
-        value: AutoPreset.service,
-        custom: false,
-        name: 'System Built-in Preset',
-        provider: 'Horde',
-      },
-    ].concat(opts)
-
-    const defaultPreset = presets.find((p) => p._id === user.defaultPreset)
-    if (defaultPreset) {
-      const label = ADAPTER_LABELS[defaultPreset.service!]
-      combined.unshift({
-        label: `[${label}] Your Default Preset`,
-        value: '',
-        custom: true,
-        provider: label,
-        name: 'Your Default Preset',
-      })
-    }
-
-    return combined
-  })
 
   const selectedPreset = createMemo(() => {
     const id = state.presetId || user.defaultPreset
@@ -242,7 +214,6 @@ const CreateChatForm: Component<{
           </Show>
           <Card>
             <PresetSelect
-              options={presetOptions()}
               selected={state.presetId}
               setPresetId={(id) => setState('presetId', id)}
               warning={<ServiceWarning preset={selectedPreset()} />}

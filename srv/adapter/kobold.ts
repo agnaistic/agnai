@@ -9,7 +9,7 @@ import { streamGenerator } from '/common/requests/stream'
 import { presetDefaults } from '/common/default-preset'
 import { round } from '/common/util'
 import { getStoppingStrings, getThirdPartyPayload } from '/common/requests/payloads'
-import { stripImageContent } from '/common/template-messages'
+import { stripMediaContent } from '/common/template-messages'
 
 /**
  * Sampler order
@@ -68,7 +68,7 @@ export const handleThirdParty: ModelAdapter = async function* (opts) {
 
   const start = Date.now()
   const stream = await dispatch(opts, body)
-  yield { prompt: body.messages?.length ? stripImageContent(body.messages) : body.prompt }
+  yield { prompt: body.messages?.length ? stripMediaContent(body.messages) : body.prompt }
 
   let accum = ''
   let wait = 0

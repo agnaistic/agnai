@@ -34,7 +34,7 @@ export const testConnectionUrl = handle(async ({ body, userId, authed }) => {
     }
   }
 
-  const models = await getThirdPartyModels(body.url, body.key!)
+  const models = await getThirdPartyModels({ url: body.url, key: body.key })
   if (models) {
     return { url: models.url, success: true }
   }
@@ -57,17 +57,18 @@ export const getThirdPartyPresetModels = handle(async ({ userId, body, authed, u
     throw new StatusError(`Third Party URL not provided`, 400)
   }
 
-  if (body.providerId) {
-    const provider = authed?.providers?.find((p) => p._id === body.providerId)
-    if (provider?.key) {
-      const decrypted = decryptText(provider.key, true)
-      body.key = decrypted
-    }
+  const provider = body.providerId
+    ? authed?.providers?.find((p) => p._id === body.providerId)
+    : undefined
+
+  if (provider) {
+    const decrypted = decryptText(provider.key, true)
+    body.key = decrypted
   }
 
   // Guests or new presets
   if ((!body.id || body.id === 'new') && body.url) {
-    const models = await getThirdPartyModels(body.url, body.key || '')
+    const models = await getThirdPartyModels({ url: body.url, key: body.key, provider })
     return models?.data ? models : { data: [] }
   }
 
@@ -85,7 +86,7 @@ export const getThirdPartyPresetModels = handle(async ({ userId, body, authed, u
   }
 
   const key = preset.thirdPartyKey ? decryptText(preset.thirdPartyKey, true) : ''
-  const models = await getThirdPartyModels(body.url, body.key || key)
+  const models = await getThirdPartyModels({ url: body.url, key: body.key || key, provider })
   return models?.data ? models : { data: [] }
 })
 

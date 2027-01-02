@@ -75,6 +75,7 @@ export function getSubPresetForm(state: ContextPreset) {
 const initPreset = (): ContextPreset => ({
   _id: '',
   ...agnaiPresets.agnai,
+  maintenance: { enabled: false, fallback: '', reason: '' },
   reasoning: { enabled: false, effort: 'medium', exclude: true, start: '', end: '', maxTokens: 0 },
   stopSequences: [],
   description: '',

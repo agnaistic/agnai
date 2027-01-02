@@ -346,12 +346,6 @@ function initImageContext() {
     saveImageSettings(tab.current(), edit, entity)
   }
 
-  // const saveProvider = async () => {
-  //   await userStore.upsertImageSettings({ provider: edit.provider }, () => {
-  //     setCurrent({ provider: { ...edit.provider } })
-  //   })
-  // }
-
   const savePreset = async () => {
     await userStore.upsertImageSettings({ preset: edit.preset }, () => {
       setCurrent({ preset: { ...current.preset } })

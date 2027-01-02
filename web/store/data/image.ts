@@ -4,7 +4,7 @@ import { getStore } from '../create'
 import { cleanPrompt, neat, wait } from '/common/util'
 import { localApi } from './storage'
 import { localEmit, subscribe } from '../socket'
-import { getAssetUrl, Require } from '/web/shared/util'
+import { getAssetUrl } from '/web/shared/util'
 import { v4 } from 'uuid'
 import { md5 } from './md5'
 import { getImagePromptEntities } from './common'
@@ -43,6 +43,8 @@ export const ALLOWED_TYPES = new Map([
   ['apng', 'image/apng'],
   ['gif', 'image/gif'],
   ['webp', 'image/webp'],
+  ['mp4', 'video/mp4'],
+  ['webm', 'video/webm'],
 ])
 
 export function getImageType(image: string) {
@@ -115,7 +117,7 @@ export function createCaptionInferenceSignal(opts: Omit<ImagePromptOpts, 'messag
 
   const generate = async (messageId: string, signal?: AbortController) => {
     const ents = getImagePromptEntities(messageId)
-    helper.update({ preset: ents.preset })
+    helper.update({ preset: ents.preset, messageId })
 
     let focus = opts.question
     if (!focus) {
@@ -133,6 +135,7 @@ export function createCaptionInferenceSignal(opts: Omit<ImagePromptOpts, 'messag
     )
 
     const stream = await helper.send({
+      messageId,
       prompt: template,
       preset: ents.preset,
       signal,
@@ -154,7 +157,7 @@ export async function generateImagePrompt(opts: ImagePromptOpts) {
 
   const stream = await gen.generate(opts.messageId)
 
-  const result = await stream.promise
+  const result = await stream.promise.catch((err) => ({ error: err, result: undefined }))
 
   if (result.result?.response) {
     const { content } = extractReasoning(result.result.response)
@@ -212,13 +215,17 @@ export async function getImageModelList(opts: {
 }
 
 export async function generateImage(
-  opts: Require<GenerateOpts, 'messageId'>,
+  opts: GenerateOpts,
   callbacks?: { onSummary?: (summary: string) => void; onTick?: TickHandler }
 ) {
+  if (!opts.messageId && !opts.prompt) {
+    return localApi.error(`Cannot create image caption: No message ID provided`)
+  }
+
   const result = opts.prompt
     ? await localApi.result({ response: opts.prompt })
     : await generateImagePrompt({
-        messageId: opts.messageId,
+        messageId: opts.messageId!,
         onTick: callbacks?.onTick,
         question: opts.question,
       })
@@ -282,34 +289,32 @@ async function dispatchImage(req: ImageRequestEntities, opts: GenerateOpts, requ
 
   if (req.provider?.local && req.provider.type === 'swarm') {
     const signal = opts.signal || new AbortController()
-    imageStore.setState({ signal })
 
     const result = await swarmApi.generateImageWS(req.request, {
       signal,
       onDone: () => imageStore.setState({ preview: undefined }),
       onError: () => imageStore.setState({ preview: undefined }),
-      onPreview: (step) => imageStore.setState({ preview: step }),
+      onPreview: (step) => imageStore.setState({ preview: { ...step, signal } }),
     })
 
     return result
   }
 
-  const res = await api.post<{ success: boolean; output?: string; error?: string }>(
-    `/chat/${opts.chatId}/image`,
-    {
-      sync: true,
-      prompt: req.request.prompt,
-      messageId: opts.messageId,
-      ephemeral: opts.ephemeral,
-      append: opts.append,
-      source: opts.source,
-      chatId: opts.chatId,
-      characterId: req.entities.message?.characterId,
-      parent: opts.parent,
-      requestId,
-      user: req.entities.user,
-    }
-  )
+  const url = opts.chatId ? `/chat/${opts.chatId}/image` : `/character/image`
+
+  const res = await api.post<{ success: boolean; output?: string; error?: string }>(url, {
+    sync: true,
+    prompt: req.request.prompt,
+    messageId: opts.messageId,
+    ephemeral: opts.ephemeral,
+    append: opts.append,
+    source: opts.source,
+    chatId: opts.chatId,
+    characterId: req.entities.message?.characterId,
+    parent: opts.parent,
+    requestId,
+    user: req.entities.user,
+  })
 
   if (res.error) {
     throw new Error(res.error)

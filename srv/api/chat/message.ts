@@ -26,16 +26,6 @@ const sendValidator = {
   meta: 'any?',
 } as const
 
-export const getMessages = handle(async ({ userId, params, query }) => {
-  const chatId = params.id
-
-  assertValid({ before: 'string' }, query)
-  const before = query.before
-
-  const messages = await store.msgs.getMessages(chatId, before)
-  return { messages }
-})
-
 export const createMessage = handle(async (req) => {
   const { userId, body, params } = req
   const chatId = params.id
@@ -62,6 +52,7 @@ export const createMessage = handle(async (req) => {
   if (!chat) throw errors.NotFound
   const members = chat.memberIds.concat(chat.userId)
 
+  await store.chats.assertChatViewer({ userId, chatId, chat })
   await ensureBotMembership(chat, members, impersonate)
 
   const userMsg = await store.msgs.createChatMessage({

@@ -1,6 +1,6 @@
 import { assertValid } from '/common/valid'
 import { store } from '../../db'
-import { errors, handle, StatusError } from '../wrap'
+import { errors, handle } from '../wrap'
 import { sendMany } from '../ws'
 import { getDeletionChanges, toQuickGraph } from '/common/chat'
 import { db, transact } from '/srv/db/client'
@@ -19,7 +19,8 @@ export const deleteMessagesV2 = handle(async ({ body, params, userId }) => {
   }
 
   const graph = toQuickGraph(messages, body.leafId)
-  const edges = getDeletionChanges(graph, body.ids)
+  const messageIds = body.ids.filter((id) => !!graph.tree[id])
+  const edges = getDeletionChanges(graph, messageIds)
 
   // for (const id of body.ids) {
   //   const msg = graph.tree[id]
@@ -51,62 +52,9 @@ export const deleteMessagesV2 = handle(async ({ body, params, userId }) => {
   }
 
   const members = [chat.userId].concat(chat.memberIds || [])
-  sendMany(members, { type: 'messages-deleted-v2', updates: edges.updates, deletes: body.ids })
+  sendMany(members, { type: 'messages-deleted-v2', updates: edges.updates, deletes: messageIds })
 
   return edges.updates
-})
-
-export const deleteMessages = handle(async ({ body, params, userId }) => {
-  const chatId = params.id
-  assertValid({ ids: ['string'], leafId: 'string?', parents: 'any?' }, body)
-
-  const chat = await store.chats.getChatOnly(chatId)
-  if (!chat) {
-    throw errors.NotFound
-  }
-
-  if (chat?.userId !== userId) {
-    throw errors.Forbidden
-  }
-
-  const members = [chat.userId].concat(chat.memberIds || [])
-  await store.msgs.deleteMessages(body.ids)
-
-  const toVerifyIds: string[] = []
-  if (body.leafId) toVerifyIds.push(body.leafId)
-  if (body.parents) {
-    const ids = Object.keys(body.parents)
-    toVerifyIds.push(...ids)
-  }
-
-  if (toVerifyIds.length) {
-    const verify = await store.msgs.checkExistance(toVerifyIds)
-
-    if (verify.missing.length) {
-      throw new StatusError(`Some message IDs were invalid. Refresh and try again.`, 400)
-    }
-  }
-
-  if (body.leafId) {
-    await store.chats.update(chatId, { treeLeafId: body.leafId })
-  }
-
-  if (body.parents) {
-    for (const [msgId, parent] of Object.entries(body.parents)) {
-      if (!parent) continue
-      if (typeof parent !== 'string') continue
-      await store.msgs.editChatMessage(msgId, chatId, { parent })
-    }
-
-    sendMany(members, {
-      type: 'message-parents',
-      chatId,
-      parents: body.parents,
-    })
-  }
-
-  sendMany(members, { type: 'messages-deleted', ids: body.ids })
-  return { success: true }
 })
 
 export const deleteChat = handle(async ({ params, userId }) => {

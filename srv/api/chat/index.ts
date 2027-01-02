@@ -13,8 +13,8 @@ import { getAllChats, getCharacterChats, getChatDetail } from './get'
 import { guestGenerateMsg } from './guest-msg'
 import { getImageModelList, getSdModelList } from './image'
 import { createInvite, acceptInvite, rejectInvite, getInvites, uninviteMember } from './invite'
-import { getMessages, createMessage } from './message'
-import { deleteChat, deleteMessages, deleteMessagesV2 } from './remove'
+import { createMessage } from './message'
+import { deleteChat, deleteMessagesV2 } from './remove'
 import { textToSpeech } from './texttospeech'
 import { addCharacter, upsertTempCharacter, removeCharacter } from './characters'
 import { guidance, inference, inferenceApi, inferenceStream } from './inference'
@@ -39,7 +39,6 @@ router.use(loggedIn)
 router.get('/', getAllChats)
 router.post('/:id/restart', restartChat)
 router.get('/invites', getInvites)
-router.get('/:id/messages', getMessages)
 router.get('/:id', getChatDetail)
 
 router.put('/:id', updateChat)
@@ -60,7 +59,6 @@ router.get('/:id/chats', getCharacterChats)
 router.put('/:id/message', updateMessage)
 router.put('/:id/message-props', updateMessageProps)
 router.put('/:id/message-swap', swapMessage)
-router.delete('/:id/messages', deleteMessages)
 router.delete('/:id/messages-v2', deleteMessagesV2)
 router.delete('/:id', deleteChat)
 

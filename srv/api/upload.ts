@@ -58,12 +58,24 @@ export async function entityUpload(kind: string, id: string, attachment?: Attach
   return upload(attachment, filename)
 }
 
+/**
+ * This is only used for character avatars
+ * @param kind
+ * @param id
+ * @param content
+ * @returns
+ */
 export async function entityUploadBase64(kind: string, id: string, content?: string) {
   if (!content) return
   if (!content.includes(',')) return
 
   const filename = `${kind}-${id}`
   const attachment = toAttachment(content)
+
+  if (!isAllowedType(attachment.type)) {
+    throw errors.BadRequest
+  }
+
   return upload(attachment, filename)
 }
 
@@ -71,11 +83,17 @@ function toAttachment(content: string): Attachment {
   const [prefix, base64] = content.split(',')
   const type = prefix.slice(5, -7)
   const [, ext] = type.split('/')
+
+  if (!ext) throw errors.BadRequest
+  if (!isAllowedType(type)) {
+    throw errors.BadRequest
+  }
+
   return {
     ext,
     field: '',
     original: '',
-    type: getType(ext),
+    type,
     content: Buffer.from(base64, 'base64'),
   }
 }

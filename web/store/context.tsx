@@ -15,7 +15,7 @@ import { ChatTree, resolveChatPath } from '/common/chat'
 import { PresetStateProvider } from './preset-context'
 import { pageStore } from './page'
 import { ResponseState, responseStore } from './response'
-import { imageStore } from './images'
+import { ImageState, imageStore } from './images'
 import { getStoppingStrings } from '/common/requests/payloads'
 import { ImageContextProvider } from '/web/pages/Settings/Image/image-context'
 
@@ -71,8 +71,8 @@ export type ChatContext = {
   chatTree: ChatTree
   msgDeleting?: boolean
   waiting?: ResponseState['waiting']
-  imgPrompt?: ResponseState['imgWaiting']
-  imgWaiting?: MsgState['imgWaiting']
+  imgPrompt?: ImageState['captionWaiting']
+  imgWaiting?: ImageState['imgWaiting']
   imgPreview?: string
   status?: MsgState['hordeStatus']
   attachments: MsgState['attachments']
@@ -121,7 +121,12 @@ const Context = createContext([initial, (next: Partial<ChatContext>) => {}] as c
 export function ContextProvider(props: { children: any }) {
   const [state, setState] = createStore(initial)
 
-  const image = imageStore((s) => ({ preview: s.preview, signal: s.signal }))
+  const image = imageStore((s) => ({
+    preview: s.preview,
+    captionWaiting: s.captionWaiting,
+    imgWaiting: s.imgWaiting,
+  }))
+
   const chars = characterStore((s) => ({
     chatChars: s.chatChars,
     characters: s.characters,
@@ -144,7 +149,6 @@ export function ContextProvider(props: { children: any }) {
   const cfg = settingStore((s) => ({ anonymize: s.anonymize, config: s.config, inited: !!s.init }))
   const msgs = msgStore((s) => ({
     graph: s.graph,
-    imgWaiting: s.imgWaiting,
     hordeStatus: s.hordeStatus,
     attachments: s.attachments,
     deleting: s.deleting,
@@ -154,7 +158,6 @@ export function ContextProvider(props: { children: any }) {
 
   const response = responseStore((s) => ({
     waiting: s.waiting,
-    imgWaiting: s.imgWaiting,
   }))
 
   const page = pageStore((s) => ({ flags: s.flags }))
@@ -296,9 +299,9 @@ export function ContextProvider(props: { children: any }) {
       promptHistory: chats.promptHistory,
       chatTree: msgs.graph.tree,
       waiting: response.waiting,
-      imgPrompt: response.imgWaiting,
-      imgWaiting: msgs.imgWaiting,
-      imgPreview: msgs.imgWaiting ? image.preview?.base64 : undefined,
+      imgPrompt: image.captionWaiting,
+      imgWaiting: image.imgWaiting,
+      imgPreview: image.imgWaiting ? image.preview?.base64 : undefined,
       status: msgs.hordeStatus,
       attachments: msgs.attachments,
       // canUseAttachments: canAttachImage(detail?.conn, subModel()),
@@ -325,77 +328,49 @@ export function useAppContext() {
 }
 
 export function getAppContext() {
-  const chars = characterStore.mapState((s) => ({
-    chatChars: s.chatChars,
-    characters: s.characters,
-    impersonating: s.impersonating,
-  }))
-  const chats = chatStore.mapState((s) => ({
-    active: s.details[s.lastChatId || ''],
-    allChats: s.allChats,
-    lastChatId: s.lastChatId,
-    chatProfiles: s.chatProfiles,
-    promptHistory: s.promptHistory,
-  }))
-  const users = userStore.mapState((s) => ({
-    current: s.current,
-    ui: s.ui,
-    profile: s.profile,
-    user: s.user,
-  }))
-  const cfg = settingStore.mapState((s) => ({
-    anonymize: s.anonymize,
-    config: s.config,
-    inited: !!s.init,
-  }))
-  const msgs = msgStore.mapState((s) => ({
-    graph: s.graph,
-    imgWaiting: s.imgWaiting,
-    hordeStatus: s.hordeStatus,
-    attachments: s.attachments,
-    deleting: s.deleting,
-  }))
+  const chars = characterStore.getState()
+  const chats = chatStore.getState()
+  const users = userStore.getState()
+  const cfg = settingStore.getState()
+  const msgs = msgStore.getState()
+  const image = imageStore.getState()
 
   const chat =
-    chats.active?.chat ||
+    chats.details[chats.lastChatId] ||
     chats.allChats.find((c) => (chats.lastChatId ? c._id === chats.lastChatId : undefined))
 
-  const char = chats.active?.char
-    ? chats.active.char
-    : chat?.characterId
-    ? chars.chatChars.map[chat.characterId] || chars.characters.map[chat.characterId]
+  let leafId = chat.chat?.treeLeafId || msgs.msgs.slice(-1)[0]?._id || ''
+  const path = resolveChatPath(msgs.graph.tree, leafId)
+
+  const char = chat?.char
+    ? chat.char
+    : chat.chat?.characterId
+    ? chars.chatChars.map[chat.chat.characterId] || chars.characters.map[chat.chat.characterId]
     : undefined
 
   const next = {
-    appReady: cfg.inited,
+    appReady: !!cfg.init,
     anonymize: cfg.anonymize,
     config: cfg.config,
-    tempMap: chats.active?.chat.tempCharacters || {},
+    tempMap: chat?.chat.tempCharacters || {},
 
-    allBots: toAllBots(
-      chars.chatChars.list,
-      chars.characters.list,
-      chats.active.chat.tempCharacters
-    ),
-
-    // activeMap: toMap(activeBots()),
-    // activeBots: activeBots(),
-
-    active: chats.active,
+    allBots: toAllBots(chars.chatChars.list, chars.characters.list, chat.chat.tempCharacters),
+    active: chat.chat,
 
     msgDeleting: msgs.deleting,
     impersonate: chars.impersonating,
     char: char,
     chat: chat,
-    replyAs: chats.active?.replyAs,
+    replyAs: chat?.replyAs,
     user: users.user,
     profile: users.profile,
     chatProfiles: chats.chatProfiles,
     handle: chars.impersonating?.name || users.profile?.handle || 'You',
     chatTree: msgs.graph.tree,
-    imgWaiting: msgs.imgWaiting,
-    // attachments: msgs.attachments,
-    // canUseAttachments: canAttachImage(detail?.conn, subModel()),
+    imgWaiting: image.imgWaiting,
+    captionWaiting: image.captionWaiting,
+    pathMessages: path,
+    messages: msgs.msgs,
   }
 
   return next

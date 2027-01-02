@@ -20,7 +20,7 @@ import { CLAUDE_MODELS, CLAUDE_TEXT_MODELS } from '/common/presets/claude'
 import { fetchStream } from '/common/requests/stream'
 import { remapMessages } from './template-chat-payload'
 import { getMimeTypeBase64 } from '/common/util'
-import { stripImageContent } from '/common/template-messages'
+import { stripMediaContent } from '/common/template-messages'
 
 const CHAT_URL = `https://api.anthropic.com/v1/messages`
 const TEXT_URL = `https://api.anthropic.com/v1/complete`
@@ -215,7 +215,7 @@ export const handleClaude: ModelAdapter = async function* (opts) {
 
   log.debug({ ...payload, prompt: null, messages: null }, 'Claude payload')
   log.debug(`Prompt:\n${payload.prompt}`)
-  yield { prompt: payload.messages?.length ? stripImageContent(payload.messages) : payload.prompt }
+  yield { prompt: payload.messages?.length ? stripMediaContent(payload.messages) : payload.prompt }
 
   const iterator = payload.stream
     ? streamCompletion({

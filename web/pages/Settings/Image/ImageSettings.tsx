@@ -1,7 +1,7 @@
 import { Match, Show, Switch, createMemo, createSignal } from 'solid-js'
 import Divider from '../../../shared/Divider'
 import TextInput from '../../../shared/TextInput'
-import { chatStore, imageStore, presetStore, userStore } from '../../../store'
+import { chatStore, imageStore, userStore } from '../../../store'
 import { IMAGE_SUMMARY_PROMPT } from '/common/image'
 import { SolidCard } from '/web/shared/Card'
 import Tabs from '/web/shared/Tabs'
@@ -13,7 +13,6 @@ import Modal, { RootModal } from '/web/shared/Modal'
 import { isChatPageMemo } from '/web/shared/hooks'
 import { FormLabel } from '/web/shared/FormLabel'
 import { PresetSelect } from '/web/shared/PresetSelect'
-import { getPresetOptions } from '/web/shared/adapter'
 import Accordian from '/web/shared/Accordian'
 import { ModeGenSettings } from '/web/shared/Mode/ModeGenSettings'
 import { usePresetContext } from '/web/store/preset-context'
@@ -29,10 +28,7 @@ export const ImageSettingsModal = () => {
   const [summaryPreset, presetSetters] = usePresetContext({ anonymous: true })
 
   const settings = imageStore((s) => ({ showImgSettings: s.showImgSettings }))
-  const presets = presetStore((s) => ({
-    list: s.presets,
-    options: s.presets.map((pre) => ({ label: pre.name, value: pre._id })),
-  }))
+
   const entity = chatStore((s) => ({
     chat: s.details[s.lastChatId]?.chat,
     char: s.details[s.lastChatId]?.char,
@@ -49,10 +45,6 @@ export const ImageSettingsModal = () => {
     presetSetters.load(ctx.edit.preset.summaryPresetId)
     setEditPreset(true)
   }
-
-  const presetOptions = createMemo(() =>
-    getPresetOptions(presets.list, { builtin: true, base: true })
-  )
 
   return (
     <>
@@ -150,19 +142,25 @@ export const ImageSettingsModal = () => {
             </Button>
           </div>
 
-          <Accordian title="Image Caption Settings" titleClickOpen open={false}>
-            <PresetSelect
-              label={<span class="!text-lg">Summary Preset</span>}
-              helperText="Choose which service and model is used for creating summaries for chat images"
-              options={presetOptions()}
-              setPresetId={(id) => ctx.updatePreset({ summaryPresetId: id })}
-              selected={ctx.edit.preset.summaryPresetId}
-            >
-              <Button disabled={!ctx.edit.preset.summaryPresetId} onClick={editPresetClicked}>
-                <Pencil size={20} />
-              </Button>
-            </PresetSelect>
-
+          <Accordian
+            title="Image Caption Settings"
+            titleClickOpen
+            open={false}
+            sections={{
+              subtitle: (
+                <PresetSelect
+                  label={<span>Summary Preset</span>}
+                  downloadable={false}
+                  setPresetId={(id) => ctx.updatePreset({ summaryPresetId: id })}
+                  selected={ctx.edit.preset.summaryPresetId}
+                >
+                  <Button disabled={!ctx.edit.preset.summaryPresetId} onClick={editPresetClicked}>
+                    <Pencil size={20} />
+                  </Button>
+                </PresetSelect>
+              ),
+            }}
+          >
             <TextInput
               fieldName="summaryPrompt"
               label="Summary Prompt"

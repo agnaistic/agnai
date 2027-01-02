@@ -128,6 +128,7 @@ export const CustomSelect: Component<{
           onClick={() => setOpen(true)}
           // class="w-fit max-w-fit"
           disabled={props.disabled}
+          class={props.buttonClass}
         >
           {content}
         </Button>
@@ -231,7 +232,7 @@ export const CustomSelect: Component<{
       <div class={'flex flex-col text-sm ' + (props.buttonParentClass || '')}>
         <FormLabel label={props.label} helperText={props.helperText} />
 
-        <div class="flex gap-1">
+        <div class="flex max-w-full gap-1">
           <Show when={props.buttonLabel}>{buttonLabel()}</Show>
           {props.children}
         </div>

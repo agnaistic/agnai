@@ -4,7 +4,7 @@ import { defaultPresets } from '../../common/presets'
 import { AppLog } from '../middleware'
 import { modelNeedsUserRoleLast, requestFullCompletion } from './chat-completion'
 import { decryptText } from '../db/util'
-import { ensureMessagesAlternate, stripImageContent } from '/common/template-messages'
+import { ensureMessagesAlternate, stripMediaContent } from '/common/template-messages'
 import { streamGenerator } from '/common/requests/stream'
 import { getStoppingStrings, toImageJinjaTemplate } from '/common/requests/payloads'
 import { JsonField } from '/common/prompt'
@@ -154,7 +154,7 @@ export const handleOAI: ModelAdapter = async function* (opts) {
      */
     patchPayload(opts, body, messages)
 
-    yield { prompt: stripImageContent(messages) }
+    yield { prompt: stripMediaContent(messages) }
   } else {
     body.prompt = prompt
     yield { prompt }
@@ -390,6 +390,15 @@ function applyReasoningPayload(opts: AdapterProps, body: any) {
 
     case 'known-mistral':
     case 'known-nvidia': {
+      delete body.reasoning
+      return
+    }
+
+    case 'known-featherless': {
+      body.chat_template_kwargs = {
+        enable_thinking: opts.gen.reasoning?.enabled ? true : false,
+        thinking_budget: opts.gen.reasoning?.maxTokens,
+      }
       delete body.reasoning
       return
     }

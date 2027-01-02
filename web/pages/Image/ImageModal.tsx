@@ -1,5 +1,16 @@
 import './images.scss'
-import { Component, For, JSX, Show, createEffect, createMemo, on, onMount } from 'solid-js'
+import {
+  Component,
+  For,
+  JSX,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  on,
+  onMount,
+} from 'solid-js'
 import Modal from '../../shared/Modal'
 import {
   ConfirmAction,
@@ -25,7 +36,7 @@ import Trash from 'lucide-solid/icons/trash'
 import WandSparkles from 'lucide-solid/icons/wand-sparkles'
 import { cleanPrompt, hydrateTemplate } from '/common/util'
 import { RelativeSpinner } from '/web/shared/Loading'
-import { createCaptionInferenceSignal, imageApi } from '/web/store/data/image'
+import { createCaptionInferenceSignal } from '/web/store/data/image'
 import { getStore } from '/web/store/create'
 import { createStore, SetStoreFunction } from 'solid-js/store'
 import { ChatImageSettings, useCurrentChatImageSettings } from '../Settings/Image/ImageSettings'
@@ -38,10 +49,12 @@ import { useImageContext } from '../Settings/Image/image-context'
 import { TickHandler } from '/common/prompt'
 import { ImageModel } from '../Settings/Image/ImageModel'
 import { ImagePreset } from '../Settings/Image/ImagePreset'
+import { v4 } from 'uuid'
+import { ImagePreview } from './ImagePreview'
 
 const log = debug('image-modal')
 
-type ImageState = { prompt: string; promptLoading: boolean; loading: boolean }
+type ImageState = { prompt: string }
 
 export const ImageModal: Component = () => {
   const state = imageStore((s) => ({ showImage: s.showImage }))
@@ -56,6 +69,7 @@ export const ImageModal: Component = () => {
 
       <Show when={state.showImage?.src.type === 'url'}>
         <ImageUrlModal
+          type={state.showImage?.src.ext}
           url={state.showImage?.src.type === 'url' ? state.showImage?.src.id! : ''}
           close={() => imageStore.clearImage()}
           actions={state.showImage?.options!}
@@ -67,6 +81,7 @@ export const ImageModal: Component = () => {
 }
 
 const ImageUrlModal: Component<{
+  type?: 'video' | 'image'
   url: string
   close: () => void
   actions: ImageButton[]
@@ -105,9 +120,16 @@ const ImageUrlModal: Component<{
         </>
       }
     >
-      <div class="flex justify-center p-4">
-        <img class="rounded-md" src={getAssetUrl(props.url)} />
-      </div>
+      <Switch>
+        <Match when={props.type === 'video'}>
+          <video src={props.url} controls playsinline preload="auto" class="rounded-md" />
+        </Match>
+        <Match when>
+          <div class="flex justify-center p-4">
+            <img class="rounded-md" src={getAssetUrl(props.url)} />
+          </div>
+        </Match>
+      </Switch>
     </Modal>
   )
 }
@@ -126,6 +148,8 @@ const ImageCollectionModal: Component<{}> = (props) => {
       options: s.showImage?.options,
       onClose: s.showImage?.onClose,
       preview: s.preview,
+      captionWaiting: s.captionWaiting,
+      imgWaiting: s.imgWaiting,
     }
   })
 
@@ -137,10 +161,8 @@ const ImageCollectionModal: Component<{}> = (props) => {
 
   const imageSettings = useCurrentChatImageSettings()
 
-  const [state, update] = createStore<ImageState>({
-    loading: false,
+  const [state, update] = createStore({
     prompt: '',
-    promptLoading: false,
   })
 
   const title = createMemo(() => {
@@ -187,7 +209,7 @@ const ImageCollectionModal: Component<{}> = (props) => {
       btns.push({
         text: 'To Unsent',
         schema: 'primary',
-        onClick: () => msgStore.addAttachment(chatId, [{ type: 'image', image: reel.state.image }]),
+        onClick: () => msgStore.addAttachment(chatId, [{ type: 'image', url: reel.state.image }]),
       })
     }
 
@@ -196,9 +218,7 @@ const ImageCollectionModal: Component<{}> = (props) => {
         text: 'To Current',
         schema: 'primary',
         onClick: () =>
-          msgStore.addAttachment(store.src?.messageId!, [
-            { type: 'image', image: reel.state.image },
-          ]),
+          msgStore.addAttachment(store.src?.messageId!, [{ type: 'image', url: reel.state.image }]),
       })
     }
 
@@ -261,42 +281,46 @@ const ImageCollectionModal: Component<{}> = (props) => {
   }
 
   const generateImage = async () => {
-    if (state.loading) return
+    if (!!store.imgWaiting) return
 
     const imagePrompt = state.prompt
 
-    update('loading', true)
-
     try {
       // If the source is a message, use the standardized message flow
-      if (store.src?.messageId) {
-        await msgStore.createImage({
-          prompt: imagePrompt,
-          sourceMsgId: store.src.messageId,
-          append: true,
-          onImage: (image) => reel.reload(),
-          onPrompt: (prompt) => update('prompt', prompt),
-          onTick: (text, state) => {
-            if (state !== 'partial' && state !== 'done') return
-            update('prompt', text)
-          },
-        })
-      } else {
-        const result = await imageApi.generateImageAsync(imagePrompt, {
-          model: '',
-          noAffix: false,
-        })
-        await reel.addImage(result.image, {
-          id: result.file.name,
-          prompt: imagePrompt,
-        })
-      }
+
+      await imageStore.createImage({
+        prompt: imagePrompt,
+        sourceMsgId: store.src?.messageId,
+        append: true,
+        onImage: async (image) => {
+          if (store.src?.messageId) {
+            reel.reload()
+            return
+          }
+
+          await reel.addImage(image, {
+            id: v4() + '.png',
+            prompt: imagePrompt,
+          })
+        },
+        onPrompt: (prompt) => update('prompt', prompt),
+        onTick: (text, state) => {
+          if (state !== 'partial' && state !== 'done') return
+          update('prompt', text)
+        },
+      })
+
+      // const result = await imageApi.generateImageAsync(imagePrompt, {
+      //   model: '',
+      //   noAffix: false,
+      // })
+      // await reel.addImage(result.image, {
+      //   id: result.file.name,
+      //   prompt: imagePrompt,
+      // })
     } catch (ex: any) {
       toastStore.error(`Image Generation Error: ${ex.message || ex}`)
       console.error(ex)
-      update('loading', false)
-    } finally {
-      update('loading', false)
     }
   }
 
@@ -372,11 +396,7 @@ const ImageCollectionModal: Component<{}> = (props) => {
           )}
         </For>
       </div>
-      <div class="flex w-full justify-center">
-        <Show when={store.preview}>
-          <img src={store.preview?.base64} />
-        </Show>
-      </div>
+      <ImagePreview />
     </div>
   )
 
@@ -406,7 +426,7 @@ const ImageCollectionModal: Component<{}> = (props) => {
         generate={generateImage}
       >
         <section class="relative flex max-h-[calc(100%-200px)] justify-center">
-          <Show when={state.loading}>
+          <Show when={!!store.imgWaiting}>
             <div class="bg-900 absolute right-1/2 top-1/2 rounded-lg p-2">
               <RelativeSpinner />
             </div>
@@ -431,11 +451,19 @@ const PromptSettings: Component<{
   generate: () => void
 }> = (props) => {
   const persist = promptStore((s) => ({ imageHint: s.imageHint }))
-  const msgs = msgStore((s) => ({ message: s.graph.tree[props.messageId || ''] }))
+  const msgs = msgStore((s) => ({ graph: s.graph }))
+
+  const message = createMemo(() =>
+    props.messageId ? msgs.graph.tree[props.messageId]?.msg : undefined
+  )
+
+  const imgs = imageStore((s) => ({
+    prompt: s.captionWaiting,
+    image: s.imgWaiting,
+  }))
 
   const onPromptTick: TickHandler = (res, state) => {
     if (state === 'partial') props.update('prompt', res)
-    if (state === 'done' || state === 'error') props.update('promptLoading', false)
   }
 
   const gen = props.messageId ? createCaptionInferenceSignal({ onTick: onPromptTick }) : null
@@ -465,16 +493,16 @@ const PromptSettings: Component<{
 
   const canSave = createMemo(() => {
     if (!props.messageId) return false
-    if (!msgs.message) return false
+    if (!message()) return false
     if (!fullImagePrompt().trim()) return true
 
-    if (msgs.message.msg.imagePrompt?.trim() === fullImagePrompt().trim()) return false
+    if (message()?.imagePrompt?.trim() === props.state.prompt.trim()) return false
     return true
   })
 
   onMount(() => {
-    if (!props.messageId) return
-    promptStore.loadImageHint(msgs.message.msg.chatId)
+    if (!message()) return
+    promptStore.loadImageHint(message()!.chatId)
   })
 
   return (
@@ -488,7 +516,7 @@ const PromptSettings: Component<{
             maxRows={3}
             onChange={(ev) =>
               promptStore.imageHint({
-                chatId: msgs.message.msg.chatId,
+                chatId: message()?.chatId || '',
                 text: ev.currentTarget.value,
               })
             }
@@ -523,7 +551,7 @@ const PromptSettings: Component<{
 
               <Button size="sm" onClick={generatePrompt}>
                 <Show
-                  when={gen?.state.status !== 'loading'}
+                  when={!imgs.prompt}
                   fallback={
                     <>
                       <RelativeSpinner size={20} />
@@ -536,7 +564,7 @@ const PromptSettings: Component<{
               </Button>
             </Show>
 
-            <Button size="sm" onClick={props.generate} disabled={props.state.loading}>
+            <Button size="sm" onClick={props.generate} disabled={!!imgs.image}>
               Generate <SquareSparkles size={16} />
             </Button>
           </div>

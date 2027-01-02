@@ -1,17 +1,20 @@
 import { v4 } from 'uuid'
 import { imageApi } from './data/image'
-import { storage } from '../shared/util'
-import { ImageCacheHook } from '../shared/hooks'
+import { getAssetUrl, storage } from '../shared/util'
+import { getMessageImagePrompt, ImageCacheHook } from '../shared/hooks'
 import { ButtonSchema } from '../shared/Button'
 import { createStore } from './create'
 import { debug } from '/common/debug'
+import { toastStore } from './toasts'
+import { TickHandler } from 'common/prompt'
+import { msgHelpers, msgStore } from './message'
+import { subscribe } from './socket'
 
 const log = debug('image-cache')
 
 export type ImageState = {
   showImgSettings: boolean
-  preview?: { file: File; base64: string; percent: number }
-  signal?: AbortController
+  preview?: { file: File; base64: string; percent: number; signal?: AbortController }
 
   imggen: {
     show: boolean
@@ -27,10 +30,25 @@ export type ImageState = {
     options: ImageButton[]
     onClose?: () => void
   }
+
+  imgWaiting?: {
+    chatId?: string
+    messageId?: string
+    signal?: AbortController
+    pos: number
+  }
+
+  captionWaiting?: {
+    messageId?: string
+    chatId?: string
+    started: number
+    signal?: AbortController | null
+  }
 }
 
 export type ImageSource = {
   type: 'collection' | 'url' | 'message'
+  ext?: 'image' | 'video'
   messageId?: string
   id: string
   initial?: number
@@ -91,6 +109,132 @@ export const imageStore = createStore<ImageState>('image', {
     },
     clearImage() {
       return { showImage: undefined }
+    },
+
+    cancelImage({ preview }) {
+      if (!preview?.signal) return
+      preview.signal.abort()
+      return { preview: undefined, imgWaiting: undefined }
+    },
+
+    async *generateImagePrompt(
+      _,
+      opts: {
+        chatId: string
+        messageId: string
+        onSummary?: (summary: string) => void
+        onTick?: TickHandler
+        question?: string
+      }
+    ) {
+      const signal = new AbortController()
+
+      yield {
+        captionWaiting: {
+          chatId: opts.chatId,
+          messageId: opts.messageId,
+          started: Date.now(),
+          signal,
+        },
+      }
+
+      const res = await imageApi.generateImagePrompt({
+        onTick: opts.onTick,
+        question: opts.question,
+        messageId: opts.messageId,
+        signal,
+      })
+
+      yield { captionWaiting: undefined }
+      if (res.result?.response) {
+        console.log(`Image Prompt:\n${res.result.response}`)
+        opts.onSummary?.(res.result?.response)
+        return
+      }
+
+      toastStore.error(`Image prompt failed to generate`)
+    },
+
+    async *createImage(
+      { imgWaiting },
+      opts: {
+        sourceMsgId?: string
+        append?: boolean
+        prompt?: string
+        onImage?: (image: string) => void
+        onError?: (error: string) => void
+        onPrompt?: (prompt: string) => void
+        onTick?: TickHandler
+        recaption?: boolean
+      }
+    ) {
+      const { activeChatId } = msgStore.getState()
+      if (imgWaiting) return
+
+      const messageId = opts.sourceMsgId
+      const summaryPrompt = messageId && !opts.prompt ? getMessageImagePrompt(messageId) : undefined
+
+      const signal = new AbortController()
+
+      yield {
+        hordeStatus: undefined,
+        imgWaiting: {
+          chatId: activeChatId,
+          pos: 1,
+          messageId,
+          signal: signal,
+        },
+      }
+
+      const res = await imageApi.generateImage(
+        {
+          messageId,
+          chatId: activeChatId,
+          prompt: opts.recaption ? '' : opts.prompt || summaryPrompt,
+          append: opts.append,
+          source: 'summary',
+        },
+        {
+          onTick: opts.onTick,
+          onSummary: async (summary) => {
+            const { imgWaiting } = imageStore.getState()
+            const next = (imgWaiting?.pos || 1) + 1
+            imageStore.setState({ imgWaiting: { ...imgWaiting!, pos: next } })
+
+            if (!opts.prompt && messageId) {
+              await msgStore.editMessageProp(messageId, { imagePrompt: summary })
+            }
+
+            opts.onPrompt?.(summary)
+          },
+        }
+      )
+
+      if (res.result?.content) {
+        if (messageId) {
+          await handleImage({
+            chatId: activeChatId,
+            image: res.result.content,
+            messageId,
+            requestId: res.result.requestId,
+          })
+        }
+
+        opts.onImage?.(res.result.content)
+      }
+
+      yield { imgWaiting: undefined, captionWaiting: undefined }
+
+      if (res.error) {
+        console.log('[wait] create-img err')
+
+        if (opts.onError) {
+          opts.onError(res.error)
+          return
+        }
+
+        toastStore.error(`[Image Generation]: ${res.error}`)
+      }
     },
   }
 })
@@ -190,3 +334,86 @@ async function saveImageIds(collection: string, ids: string[]) {
   log(`saved ${collection.slice(0, 2)}: ${ids.length}`)
   return ids
 }
+
+/**
+ *
+ * @param chatId
+ * @param image base64 encoded image or image url
+ */
+async function handleImage(body: {
+  chatId: string
+  image: string
+  messageId: string
+  requestId: string
+}) {
+  let { image, messageId, requestId } = body
+  if (!messageId) return
+
+  const { msgs, imagesSaved } = msgStore.getState()
+
+  const isImageUrl =
+    image?.startsWith('/asset') ||
+    image?.startsWith('asset/') ||
+    image?.endsWith('png') ||
+    image?.endsWith('jpg') ||
+    image.endsWith('jpeg')
+
+  if (!imagesSaved && isImageUrl) {
+    const base64 = await fetch(getAssetUrl(image))
+      .then((res) => res.blob())
+      .then(imageApi.getImageData)
+
+    image = base64!
+  }
+
+  if (!isImageUrl) {
+    image = image?.startsWith('data') ? image : `data:image/png;base64,${image}`
+  }
+
+  const cacheId = imagesSaved ? '' : `cache:${requestId}`
+
+  if (cacheId) {
+    const prev = await storage.getItem(cacheId)
+    if (prev) return
+    const imageIds = await msgHelpers.getMessageImages(messageId)
+
+    imageIds.push(cacheId)
+
+    await storage.setItem(cacheId, image)
+    await msgHelpers.addMessageImage(messageId, cacheId)
+    console.log(`[cache] image cached:`, cacheId)
+  }
+
+  const msg = msgs.find((m) => m._id === messageId)
+  if (!msg) return
+
+  const extras = (msg.extras || []).slice().concat(cacheId ? cacheId : image)
+  msgHelpers.applyGraphUpdates({ updates: [{ _id: messageId, extras }] })
+}
+
+subscribe('image-failed', { chatId: 'string', error: 'string' }, (body) => {
+  console.log('[wait] img-failed')
+  toastStore.error(body.error)
+})
+
+subscribe(
+  'image-generated',
+  { chatId: 'string', image: 'string', messageId: 'string?', requestId: 'string' },
+  (body) => {
+    if (!body.messageId) return
+    handleImage({
+      chatId: body.chatId,
+      image: body.image,
+      messageId: body.messageId,
+      requestId: body.requestId,
+    })
+  }
+)
+
+/** @TODO Move hordeStatus to responseStore */
+subscribe('horde-status', { status: 'any' }, (body) => {
+  const waiting = imageStore.getState().imgWaiting
+
+  if (!waiting?.pos) return
+  msgStore.setState({ hordeStatus: body.status })
+})

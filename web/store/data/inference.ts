@@ -6,7 +6,7 @@ import { TickHandler } from '/common/prompt'
 import { AppSchema } from '/common/types'
 import { api, getAuthHeaders } from '../api'
 import { toastStore } from '../toasts'
-import { onCleanup } from 'solid-js'
+import { createEffect, onCleanup } from 'solid-js'
 import { createStore } from 'solid-js/store'
 import { getEncoder } from '/common/tokenize'
 import { msgsApi } from './messages'
@@ -54,6 +54,7 @@ type InferenceStatus = 'idle' | 'loading' | 'error'
 
 type InferenceState = {
   status: InferenceStatus
+  messageId: string
   response: string
   error: string
   preset?: Partial<AppSchema.GenSettings>
@@ -70,6 +71,7 @@ const initState = (init?: {
 }): InferenceState => ({
   status: 'idle',
   response: '',
+  messageId: '',
   error: '',
   preset: init?.preset,
   schema: init?.schema,
@@ -80,7 +82,8 @@ const initState = (init?: {
 
 export type InferenceHelper = Awaited<ReturnType<typeof inferenceHelper>>
 
-export function inferenceHelper(init: {
+function inferenceHelper(init: {
+  messageId?: string
   chatId?: string
   preset?: Partial<AppSchema.GenSettings>
   schema?: GenerateRequestV2['jsonSchema']
@@ -137,6 +140,7 @@ export function inferenceHelper(init: {
     prompt: string
     image?: string
     chatId?: string
+    messageId?: string
     preset?: Partial<AppSchema.GenSettings>
     schema?: GenerateRequestV2['jsonSchema']
     maxContext?: number
@@ -169,7 +173,7 @@ export function inferenceHelper(init: {
       onTick
     )
 
-    setState({ status: 'loading', signal: stream.signal })
+    setState({ status: 'loading', signal: stream.signal, messageId: opts.messageId })
 
     return stream
   }
@@ -195,6 +199,31 @@ export function inferenceSignal(init: {
   const helper = inferenceHelper({ ...init, onState: (next) => setState(next) })
   const [state, setState] = createStore(helper.getState())
 
+  createEffect(() => {
+    const status = state.status
+    const store = getStore('image')
+
+    switch (status) {
+      case 'loading': {
+        store.setState({
+          captionWaiting: {
+            started: Date.now(),
+            signal: state.signal,
+            messageId: helper.getState().messageId,
+          },
+        })
+        break
+      }
+
+      case 'idle':
+      case 'error':
+      default: {
+        store.setState({ captionWaiting: undefined })
+        break
+      }
+    }
+  })
+
   onCleanup(() => {
     helper.cancel()
   })
@@ -207,6 +236,7 @@ export function inferenceSignal(init: {
       preset?: Partial<AppSchema.GenSettings>
       schema?: GenerateRequestV2['jsonSchema']
       maxContext?: number
+      messageId?: string
     }) => {
       helper.setState(next)
     },

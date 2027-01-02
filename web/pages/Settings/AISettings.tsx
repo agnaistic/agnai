@@ -1,6 +1,5 @@
-import { presetStore, settingStore, userStore } from '../../store'
+import { settingStore, userStore } from '../../store'
 import { Component, Show, createMemo, createSignal } from 'solid-js'
-import { AutoPreset, getPresetOptions } from '../../shared/adapter'
 import { A } from '@solidjs/router'
 import { Card, SolidCard } from '/web/shared/Card'
 import { PresetSelect } from '/web/shared/PresetSelect'
@@ -27,7 +26,6 @@ const AISettings: Component<{
     server: s.config.serverConfig,
   }))
 
-  const presets = presetStore((s) => s.presets.filter((pre) => !!pre.service))
   const [summaryPreset, presetSetters] = usePresetContext({ anonymous: true })
   const [apiKey, setApiKey] = createSignal(state.user?.apiKey || '')
   const [editPreset, setEditPreset] = createSignal('')
@@ -55,13 +53,6 @@ const AISettings: Component<{
       setApiKey(key)
     })
   }
-
-  const presetOptions = createMemo(() => {
-    const opts = getPresetOptions(presets, { builtin: true }).filter(
-      (pre) => pre.value !== AutoPreset.chat && pre.value !== AutoPreset.service
-    )
-    return opts
-  })
 
   const canUseApi = createMemo(() => {
     if (!cfg.server) return false
@@ -115,7 +106,6 @@ const AISettings: Component<{
           <div class="flex items-end gap-2">
             <PresetSelect
               helperText="Character Field Generation"
-              options={presetOptions()}
               selected={props.state.chargenPreset}
               setPresetId={(ev) => props.setter('chargenPreset', ev)}
               noneOption={{ label: 'Use Server Default', value: '' }}
@@ -127,7 +117,6 @@ const AISettings: Component<{
           <div class="flex items-end gap-2">
             <PresetSelect
               helperText="Chat Summary"
-              options={presetOptions()}
               selected={props.state.summaryPreset || state.user?.images?.summaryPresetId}
               setPresetId={(ev) => props.setter('summaryPreset', ev)}
               noneOption={{ label: 'Use Active Chat Preset', value: '' }}
@@ -139,7 +128,6 @@ const AISettings: Component<{
           <div class="flex items-end gap-2">
             <PresetSelect
               helperText="JSON Schemas/Output"
-              options={presetOptions()}
               selected={props.state.jsonPreset}
               setPresetId={(ev) => props.setter('jsonPreset', ev)}
               noneOption={{ label: 'Use Active Chat Preset', value: '' }}
@@ -154,7 +142,6 @@ const AISettings: Component<{
         <PresetSelect
           label="Default Preset"
           helperText="The initially selected preset when creating a new chat. "
-          options={presetOptions()}
           selected={props.state.defaultPreset}
           setPresetId={(ev) => props.setter('defaultPreset', ev)}
         />
@@ -176,7 +163,6 @@ const AISettings: Component<{
             fieldName="defaultPreset"
             label="Default/API Access Preset"
             helperText="Preset used when using API access. Also the initially selected preset when creating a new chat."
-            options={presetOptions()}
             selected={props.state.defaultPreset}
             setPresetId={(ev) => props.setter('defaultPreset', ev)}
           >

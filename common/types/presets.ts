@@ -89,6 +89,12 @@ export interface SubscriptionModel extends GenSettings {
   subServiceUrl?: string
   subVisionModel?: boolean
   subDisabled: boolean
+  maintenance?: {
+    enabled: boolean
+    reason: string
+    fallback: string
+  }
+
   allowGuestUsage?: boolean
   isDefaultSub?: boolean
   deletedAt?: string

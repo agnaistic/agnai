@@ -3,7 +3,7 @@ import { PayloadOpts } from './types'
 import { joinUrl } from './util'
 import { countTokens } from '../tokenize'
 import { toImageJinjaTemplate } from './payloads'
-import { stripImageContent, toChatMessages } from '../template-messages'
+import { stripMediaContent, toChatMessages } from '../template-messages'
 
 type Role = 'user' | 'assistant' | 'system'
 export type CompletionItem = { role: Role; content: string; name?: string }
@@ -66,7 +66,7 @@ export async function* handleOAI(opts: PayloadOpts, signal: AbortController, pay
     payload.messages = messages
   }
 
-  console.log(`Prompt:\n`, JSON.stringify(stripImageContent(messages as any), null, 2))
+  console.log(`Prompt:\n`, JSON.stringify(stripMediaContent(messages as any), null, 2))
   const fullUrl = joinUrl(gen.thirdPartyUrl || '', urlPath)
 
   const stream = streamGenerator({

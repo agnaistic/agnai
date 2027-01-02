@@ -139,8 +139,8 @@ export const CharacterSelectItem: Component<{
           <CharacterAvatar char={props.char} format={{ size: 'sm', corners: 'circle' }} />
 
           <div class="ellipsis flex w-full flex-col">
-            <div class="ellipsis font-bold">{props.char.name}</div>
-            <div class="ellipsis" classList={{ hidden: !!props.nodesc }}>
+            <div class="ellipsis flex justify-start font-bold">{props.char.name}</div>
+            <div class="ellipsis text-600" classList={{ hidden: !!props.nodesc }}>
               {props.char.description}
             </div>
           </div>
