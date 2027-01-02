@@ -67,6 +67,11 @@ export const KNOWN_PROVIDERS: Record<string, ProviderDefinition> = {
     url: 'https://nano-gpt.com/api/v1',
     formats: [{ type: 'format', value: 'openai-chatv2' }],
   },
+  sinfano: {
+    name: 'Sinfano',
+    url: 'https://sinfano.com/v1',
+    formats: [{ type: 'format', value: 'openai-chatv2' }],
+  },
   arli: {
     name: 'ArliAI',
     url: 'https://api.arliai.com/v1',
