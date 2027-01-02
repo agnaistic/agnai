@@ -1080,9 +1080,22 @@ export const sticky = {
 
     sticky.interval = setInterval(() => {
       if (bottom && ref.scrollTop !== 0) {
-        ref.scrollTop = 0
+        ref.scrollTo({ top: 0 })
       }
     }, 1000 / 30)
   },
   clear: () => clearInterval(sticky.interval as any),
+  goToBottom: async () => {
+    const ele = document.querySelector('.chat-messages')
+    if (!ele) return
+
+    const end = Date.now() + 500
+    const timer = setInterval(() => {
+      ele.scrollTo({ top: 0 })
+      const now = Date.now()
+      if (now > end) {
+        clearInterval(timer)
+      }
+    }, 50)
+  },
 }

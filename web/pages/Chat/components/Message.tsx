@@ -70,7 +70,13 @@ import { resizeImage } from '/web/shared/image-resize'
 import { MsgAttachment } from '/srv/adapter/type'
 import { ALLOWED_TYPES } from '/web/store/data/image'
 import { MessageAttachments } from './Attachments'
-import { ComponentEventEmitter, getJsonSchema, isToday, toShortDuration } from '/web/shared/util'
+import {
+  ComponentEventEmitter,
+  getJsonSchema,
+  isToday,
+  sticky,
+  toShortDuration,
+} from '/web/shared/util'
 import { extractReasoning } from '/common/reasoning'
 import { SendFunc } from './InputBar'
 import { ContextPreset, PresetContext } from '/web/store/preset-context'
@@ -815,6 +821,7 @@ const MessageOptions: Component<{
         onClick: () => {
           if (props.partial) return
           chatStore.forkChat(props.msg._id)
+          sticky.goToBottom()
         },
         icon: Split,
       },
