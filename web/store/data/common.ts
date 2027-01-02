@@ -8,7 +8,7 @@ import { getUserPreset } from '/web/shared/adapter'
 import { getPresetConnection } from '/common/providers'
 import { ChatMessageExt } from '../message'
 import { MsgAttachment } from '/srv/adapter/type'
-import { isMessageVisible, simplifyPreset } from '/common/prompt'
+import { simplifyPreset } from '/common/prompt'
 import { resolveChatPath } from '/common/chat'
 import { GenerateOpts } from './bot-generate'
 import { isLoggedIn } from '../api'
@@ -98,18 +98,9 @@ export function getPromptEntities(opts?: {
     }
   }
 
-  const messages = entities.messages.filter((msg) => {
-    if (msg.ooc) return false
-    if (msg.adapter === 'image') return false
-
-    const visible = isMessageVisible(entities.chat, msg, entities.replyAs?._id || entities.char._id)
-    return visible
-  })
-
   return {
     ...entities,
     props,
-    messages,
     lastMessage: getLastUserMessage(entities.messages),
   }
 }

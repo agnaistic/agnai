@@ -9,6 +9,7 @@ import {
   getPromptHistory,
   getTemplate,
   InferenceState,
+  isMessageVisible,
   JsonField,
   JsonOutput,
   PromptOpts,
@@ -721,6 +722,14 @@ async function createActiveChatPrompt(opts: GenerateOpts) {
     chat: entities.chat,
   })
 
+  const visibleMessages = props.messages.filter((msg) => {
+    if (msg.ooc) return false
+    if (msg.adapter === 'image') return false
+
+    const visible = isMessageVisible(entities.chat, msg, entities.replyAs?._id || entities.char._id)
+    return visible
+  })
+
   const resolvedScenario = resolveScenario(entities.chat, entities.char, entities.scenarios || [])
 
   const chatEmbeds: UserEmbed<{ name: string }>[] = []
@@ -797,7 +806,7 @@ async function createActiveChatPrompt(opts: GenerateOpts) {
     books: entities.books,
     retry: props?.retry,
     settings: entities.settings,
-    messages: props.messages,
+    messages: visibleMessages,
     characters: entities.characters,
     lastMessage: entities.lastMessage?.date || '',
     trimSentences: ui.trimSentences,
